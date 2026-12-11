@@ -803,6 +803,25 @@ function faixasDoCanal(canal){
 const SEM_TAXA = [{ de:0, comissao:0, taxaFixa:0 }];
 // Texto digitado (nomes, cliente, observações) entra no HTML sempre escapado: aspas ou "<" num
 // nome não quebram mais a tela.
+// Código do pedido para o cliente: 6 letras/números (sem 0/O, 1/I/L, que confundem), gerado a
+// partir do id interno — fica igual em todos os aparelhos e nunca muda. A numeração 1, 2, 3
+// continua existindo só por dentro, para ordenar a lista.
+const ALFABETO_COD = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+function codigoPedido(p){
+  const base = String((p && (p.id || p.numero)) ?? '');
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i=0; i<base.length; i++){
+    const c = base.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = Math.imul(h2 + c, 2246822519) >>> 0;
+  }
+  let n = (h1 ^ Math.imul(h2, 2654435761)) >>> 0, out = '';
+  for (let i=0; i<6; i++){
+    if (i === 3) n = (n ^ h2) >>> 0;
+    out += ALFABETO_COD[n % 31]; n = Math.floor(n / 31);
+  }
+  return out;
+}
 function esc(v){ return String(v ?? '').replace(/[&<>"']/g, c=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]); }
 // Preço de vitrine: sempre termina em ,90 e sempre arredonda PARA CIMA (nunca perde margem).
 // Ex.: 71,41 → 71,90 · 71,95 → 72,90 · 0,93 → 1,90
@@ -1645,7 +1664,7 @@ function textoWhatsApp(p){
   let validade = '';
   if (p.data){ const d = new Date(p.data+'T00:00:00'); d.setDate(d.getDate()+7); validade = d.toLocaleDateString('pt-BR'); }
   return [
-    `ORÇAMENTO 028Labs nº ${String(p.numero||0).padStart(2,'0')}`,
+    `ORÇAMENTO 028Labs nº ${codigoPedido(p)}`,
     `Produto: ${p.produto || 'Peça personalizada sob encomenda'}`,
     `Quantidade: ${p.quantidade||0} unidade(s)`,
     `Valor total: ${fmtR(r.final.preco)}`,
@@ -1683,7 +1702,7 @@ function gerarPdfPedido(p){
     <div class="pdf-doc">
       <div class="pdf-head">
         <div class="pdf-brand"><svg class="pdf-logo" viewBox="60 395 920 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="028Labs"><g transform="translate(0.000000,1024.000000) scale(0.100000,-0.100000)" fill="currentColor"><path d="M3310 6100 c-123 -8 -391 -36 -441 -46 -28 -5 -25 6 -88 -288 l-20 -89 82 7 c198 15 536 27 584 21 29 -3 63 -15 75 -25 20 -16 23 -27 23 -87 -1 -87 -23 -135 -79 -168 -23 -14 -114 -51 -202 -83 -322 -119 -478 -202 -564 -300 -53 -60 -111 -179 -149 -310 -29 -99 -86 -370 -93 -442 l-3 -35 674 -3 c371 -1 678 1 682 5 8 8 76 317 81 368 l3 30 -422 3 c-417 2 -423 2 -423 23 0 48 64 135 122 165 15 8 105 43 200 78 360 133 468 185 548 266 101 102 181 308 196 504 18 230 -98 358 -358 395 -110 15 -288 20 -428 11z"/><path d="M5010 6099 c-214 -10 -357 -42 -466 -106 -140 -81 -235 -284 -237 -508 -2 -85 2 -106 20 -140 29 -54 66 -87 143 -125 l64 -32 -91 -33 c-144 -51 -215 -110 -273 -225 -62 -123 -84 -327 -46 -438 38 -112 147 -194 303 -228 123 -26 405 -39 596 -26 198 13 298 36 397 88 172 90 271 285 274 539 1 104 -1 113 -29 164 -33 60 -71 92 -153 132 l-56 26 55 18 c137 44 237 125 285 229 59 130 80 307 49 413 -60 200 -308 275 -835 252z m190 -379 c106 -15 129 -62 99 -202 -33 -155 -85 -182 -318 -169 -102 7 -116 10 -132 30 -23 29 -24 84 -4 183 24 114 52 142 151 157 81 12 128 12 204 1z m-104 -716 c67 -8 78 -28 71 -131 -10 -155 -41 -217 -122 -245 -40 -14 -78 -17 -192 -15 -134 2 -143 3 -167 26 -23 22 -26 32 -26 92 0 114 45 229 103 261 41 23 197 29 333 12z"/><path d="M1535 6085 c-270 -50 -486 -188 -623 -397 -105 -162 -145 -301 -145 -508 -1 -274 86 -485 271 -662 129 -123 286 -216 427 -252 71 -18 284 -41 293 -31 4 4 7 68 6 143 -1 228 -32 306 -175 447 -67 65 -97 104 -121 153 -103 216 -31 470 160 564 59 29 76 33 147 33 103 -1 168 -28 230 -97 54 -60 68 -102 63 -183 -6 -103 -75 -175 -166 -175 -37 0 -92 29 -92 49 0 5 23 11 52 13 70 7 98 38 98 109 0 100 -54 157 -159 166 -73 7 -122 -9 -174 -56 -60 -54 -87 -119 -87 -213 0 -102 26 -171 91 -242 100 -110 208 -153 359 -143 143 9 261 65 356 170 61 66 94 122 130 221 36 97 38 255 4 361 -82 258 -282 447 -546 516 -106 27 -292 34 -399 14z"/><path d="M7224 5027 c-48 -89 -157 -285 -241 -436 -84 -151 -153 -278 -153 -283 0 -5 39 -7 86 -6 l86 3 153 275 c84 151 157 276 162 277 5 2 63 -92 128 -209 65 -117 136 -243 157 -280 l39 -68 86 0 c68 0 84 3 80 14 -3 7 -52 96 -110 197 -57 101 -163 293 -236 427 -73 133 -137 244 -141 247 -4 2 -47 -69 -96 -158z"/><path d="M6052 4723 l3 -418 323 -3 322 -2 0 70 0 70 -255 0 -255 0 0 350 0 350 -70 0 -70 0 2 -417z"/><path d="M7960 5076 l0 -65 249 -3 c235 -3 251 -4 278 -24 43 -32 58 -69 44 -114 -22 -75 -22 -75 -311 -78 l-257 -3 -6 -97 c-3 -54 -3 -164 0 -245 l6 -148 271 3 c257 3 273 4 312 25 136 73 173 228 84 357 l-27 40 30 47 c77 125 39 273 -88 338 -49 26 -52 26 -317 29 l-268 3 0 -65z m510 -431 c97 -50 92 -176 -8 -205 -22 -7 -103 -10 -197 -8 l-160 3 -3 113 -3 112 171 0 c131 0 178 -3 200 -15z"/><path d="M8990 5131 c-46 -10 -78 -27 -118 -65 -121 -113 -96 -308 49 -380 50 -24 62 -26 191 -26 158 0 196 -10 228 -62 40 -64 5 -138 -74 -159 -25 -7 -119 -10 -251 -7 l-210 3 0 -65 0 -65 233 -3 c133 -1 249 2 270 8 62 16 119 60 149 114 23 43 28 63 28 127 0 67 -4 81 -30 125 -24 37 -44 56 -90 79 -56 29 -65 30 -218 35 l-159 5 -29 33 c-39 43 -39 90 -1 132 38 43 77 49 310 50 l202 0 0 65 0 65 -222 -1 c-123 -1 -239 -4 -258 -8z"/></g></svg></div>
-        <div class="pdf-doc-title">Orçamento Nº ${p.numero}</div>
+        <div class="pdf-doc-title">Orçamento nº ${codigoPedido(p)}</div>
       </div>
       <div class="pdf-meta">
         <div><strong>Data:</strong> ${dataFmt}</div>
@@ -1971,7 +1990,7 @@ function viewExtras(){
         <tbody>${rows || `<tr><td colspan="4"><div class="empty">Nenhum item cadastrado ainda.</div></td></tr>`}</tbody></table></div>`;
 }
 function emptyPedido(){
-  return { id:null, numero: nextNumero(), data: new Date().toISOString().slice(0,10), cliente:'', produto:'',
+  return { id: uid(), numero: nextNumero(), data: new Date().toISOString().slice(0,10), cliente:'', produto:'',
     quantidade:0, materialId:'', peso:0, materiaisItens:[], impressoraId: state.impressoras[0]?.id||'',
     tempoImpressao:0, canalVendaId: (state.canais.find(canalCobraTaxa) || state.canais[0])?.id || '', categoriaVenda:'social',
     maoObraValor: state.config.maoObraPadrao||0,
@@ -2002,7 +2021,7 @@ function viewNovoPedido(){
   const detalhesPedidoAberto = !!draft.cliente || draft.status!=='Orçamento' || draft.descontoComercial>0 || !!draft.observacoes || draft.maoObraValor>0;
   const extrasAberto = draft.extrasItens.length > 0;
 
-  return `<h1>${editingPedidoId?`Orçamento nº ${draft.numero}`:'Novo orçamento'}</h1><p class="lead">O preço é recalculado a cada campo preenchido.</p>
+  return `<h1>${editingPedidoId?`Orçamento nº ${codigoPedido(draft)}`:'Novo orçamento'}</h1><p class="lead">${editingPedidoId ? '' : `Código do orçamento: <strong>${codigoPedido(draft)}</strong> · `}O preço é recalculado a cada campo preenchido.</p>
     ${noRes ? `<div class="tag-note">Cadastre pelo menos um filamento e uma impressora em Cadastros para começar.</div>` : ''}
     ${formErrors.length ? `<div class="tag-note err">${formErrors.join('<br>')}</div>` : ''}
     ${(!formErrors.length && warnings.length) ? `<div class="tag-note">${warnings.join('<br>')}</div>` : ''}
@@ -2245,7 +2264,7 @@ function viewListaPedidos(){
   let lista = [...state.pedidos];
   if (histBusca.trim()){
     const q = histBusca.trim().toLowerCase();
-    lista = lista.filter(p => (p.cliente||'').toLowerCase().includes(q) || (p.produto||'').toLowerCase().includes(q) || String(p.numero).includes(q));
+    lista = lista.filter(p => (p.cliente||'').toLowerCase().includes(q) || (p.produto||'').toLowerCase().includes(q) || codigoPedido(p).toLowerCase().includes(q));
   }
   if (histStatusFiltro){
     lista = lista.filter(p => p.status === histStatusFiltro);
@@ -2257,7 +2276,7 @@ function viewListaPedidos(){
     return (b.data||'').localeCompare(a.data||'') || b.numero-a.numero; // recentes (padrão)
   });
   const rows = lista.map(p=>{ const r = calcPedido(p);
-    return `<tr><td class="mono">#${p.numero}</td><td>${fmtData(p.data)}</td><td>${esc(p.cliente)}</td><td>${esc(p.produto)}</td>
+    return `<tr><td class="mono">${codigoPedido(p)}</td><td>${fmtData(p.data)}</td><td>${esc(p.cliente)}</td><td>${esc(p.produto)}</td>
       <td class="num">${p.quantidade}</td><td class="num mono">${fmtR(r.custoTotal)}</td>
       <td class="num mono">${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
       <td><span class="badge ${statusClass[p.status]||''}">${p.status}</span></td>
@@ -2268,16 +2287,16 @@ function viewListaPedidos(){
         <button class="btn danger small" data-del-pedido="${p.id}">Excluir</button></td></tr>`; }).join('');
   return `<h1>Orçamentos</h1><p class="lead">Preço e lucro já consideram o desconto dado em cada pedido.</p>
     <div class="card"><div class="grid">
-        <div class="field"><label>Buscar (cliente, produto ou nº)</label><input id="hist-busca" value="${esc(histBusca)}" placeholder="ex: Bruno, chaveiro, 12..."></div>
+        <div class="field"><label>Buscar (cliente, produto ou código)</label><input id="hist-busca" value="${esc(histBusca)}" placeholder="ex: Bruno, chaveiro, K7M2Q9"></div>
         <div class="field"><label>Status</label><select id="hist-status"><option value="">Todos</option>${STATUS.map(s=>`<option value="${esc(s)}" ${histStatusFiltro===s?'selected':''}>${s}</option>`).join('')}</select></div>
         <div class="field"><label>Ordenar por</label><select id="hist-ordenacao">
           <option value="recentes" ${histOrdenacao==='recentes'?'selected':''}>Mais recentes primeiro</option>
           <option value="antigos" ${histOrdenacao==='antigos'?'selected':''}>Mais antigos primeiro</option>
-          <option value="numero-desc" ${histOrdenacao==='numero-desc'?'selected':''}>Nº — maior primeiro</option>
-          <option value="numero-asc" ${histOrdenacao==='numero-asc'?'selected':''}>Nº — menor primeiro</option>
+          <option value="numero-desc" ${histOrdenacao==='numero-desc'?'selected':''}>Criados por último primeiro</option>
+          <option value="numero-asc" ${histOrdenacao==='numero-asc'?'selected':''}>Criados primeiro</option>
         </select></div>
       </div></div>
-    <div class="card" style="overflow-x:auto;"><table><thead><tr><th>Nº</th><th>Data</th><th>Cliente</th><th>Produto</th><th>Qtd</th><th>Custo</th><th>Preço</th><th>Lucro</th><th>Status</th><th></th></tr></thead>
+    <div class="card" style="overflow-x:auto;"><table><thead><tr><th>Código</th><th>Data</th><th>Cliente</th><th>Produto</th><th>Qtd</th><th>Custo</th><th>Preço</th><th>Lucro</th><th>Status</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="10"><div class="empty">${state.pedidos.length ? 'Nenhum orçamento bate com a busca/filtro.' : 'Nenhum orçamento salvo ainda. Vá em "Novo orçamento".'}</div></td></tr>`}</tbody></table></div>`;
 }
 function viewTestes(){
@@ -2540,7 +2559,7 @@ function bindEvents(){
     // Outro aparelho pode ter criado um orçamento com este número enquanto você preenchia.
     if (!editingPedidoId && state.pedidos.some(p=>p.numero===draft.numero)) draft.numero = nextNumero();
     if (editingPedidoId){ const idx = state.pedidos.findIndex(p=>p.id===editingPedidoId); state.pedidos[idx] = { ...draft, id: editingPedidoId }; }
-    else { state.pedidos.push({ ...draft, id: uid() }); }
+    else { state.pedidos.push({ ...draft, id: draft.id || uid() }); }
     queueSync(); editingPedidoId = null; draft = null; formErrors = []; tab='lista'; render();
   };
   const bbSave = document.getElementById('bb-save');
@@ -2572,7 +2591,7 @@ function bindEvents(){
   document.querySelectorAll('[data-del-pedido]').forEach(el=>{
     el.onclick = ()=>{
       const p = state.pedidos.find(x=>x.id===el.dataset.delPedido);
-      if (!confirm(`Excluir o orçamento #${p?p.numero:''}${p&&p.produto?` (${esc(p.produto)})`:''}? Essa ação não pode ser desfeita.`)) return;
+      if (!confirm(`Excluir o orçamento ${p?codigoPedido(p):''}${p&&p.produto?` (${esc(p.produto)})`:''}? Essa ação não pode ser desfeita.`)) return;
       state.pedidos = state.pedidos.filter(p=>p.id!==el.dataset.delPedido); queueSync(); render();
     };
   });
