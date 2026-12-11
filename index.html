@@ -290,7 +290,7 @@ const LS_SEED_KEY = '028labs_seed_intocado'; // '1' = só os exemplos iniciais, 
 const DEFAULT_CONFIG = {
   // Energia — valor de referência inicial, não é tarifa oficial fixa.
   // Ajuste pelo valor efetivamente pago na sua conta de luz.
-  precoKWh: 0.95,
+  precoKWh: 1.20,
 
   // Impressora padrão (usado só quando um pedido não tem impressora selecionada) — Bambu Lab A1.
   // 95W é consumo médio de impressão, NÃO a potência máxima da fonte (1300W@220V / 350W@110V é pico, não uso contínuo).
@@ -318,6 +318,10 @@ const DEFAULT_CONFIG = {
 
   // Tributação / margem — estimativas iniciais, ajuste conforme seu regime tributário e canal de venda
   percImpostos: 0.06,
+  // Operação e mão de obra: % do preço de venda reservado pra pagar o trabalho (fatiar, tirar da
+  // mesa, acabamento, embalar, atender) e a operação. Como é % do preço, se dilui sozinho entre
+  // trabalhos curtos e longos — não precisa lançar mão de obra pedido a pedido.
+  percOperacional: 0.07,
   percMargem: 0.30,
   percComissao: 0, // mantido por compatibilidade (usado só pelos testes internos abaixo)
   // Comissão por canal: agora é um catálogo (aba "Canais de Venda"), igual Embalagens/Adicionais —
@@ -358,7 +362,31 @@ function migrateConfig(raw){
 // Canais de venda viraram um catálogo (igual Embalagens/Adicionais). Versões anteriores guardavam
 // a comissão de cada canal direto em Configurações — se isso existir e o catálogo ainda estiver
 // vazio, migra uma vez só; nunca sobrescreve um catálogo que a pessoa já editou.
+// Tabelas de comissão por faixa de preço do ITEM (preço de cada peça). "de" = a partir de que
+// preço do item a faixa vale. Valores de referência de 2026 — confira na sua conta do marketplace.
+const FAIXAS_SHOPEE_2026 = [
+  { de:0,   comissao:0.20, taxaFixa:4.50 },
+  { de:80,  comissao:0.14, taxaFixa:16 },
+  { de:100, comissao:0.14, taxaFixa:20 },
+  { de:200, comissao:0.14, taxaFixa:26 },
+];
+function faixasMercadoLivre(comissao){
+  // Abaixo de R$79 o ML cobra um custo por unidade (desde mar/2026 varia com peso/medidas;
+  // ~R$6,50 é a referência para itens leves). Acima de R$79 não há custo fixo (o frete é à parte).
+  return [ { de:0, comissao, taxaFixa:6.50 }, { de:79, comissao, taxaFixa:0 } ];
+}
+// Canais salvos antes das faixas existirem ganham a tabela atual uma única vez (só quando o campo
+// "faixas" nunca existiu — se você editar ou apagar as faixas, isso é respeitado).
+function migrarFaixasCanal(ch){
+  if (!ch || ch.faixas !== undefined) return ch;
+  if (ch.id === 'canal-shopee') return { ...ch, comissao:0.20, faixas: FAIXAS_SHOPEE_2026.map(f=>({ ...f })) };
+  if (ch.id === 'canal-mercadolivre') return { ...ch, faixas: faixasMercadoLivre(ch.comissao||0.16) };
+  return { ...ch, faixas: [ { de:0, comissao: ch.comissao||0, taxaFixa: ch.taxaFixa||0 } ] };
+}
 function migrateCanais(rawCanais, rawConfig){
+  return migrateCanaisBase(rawCanais, rawConfig).map(migrarFaixasCanal);
+}
+function migrateCanaisBase(rawCanais, rawConfig){
   if (Array.isArray(rawCanais) && rawCanais.length) return rawCanais;
   if (rawConfig && (rawConfig.comissaoFisica!==undefined || rawConfig.comissaoShopee!==undefined || rawConfig.comissaoMercadoLivre!==undefined)){
     return [
@@ -737,9 +765,9 @@ function seedExample(){
     { id: 'garantia-extra', nome:'Garantia estendida', valor:10, tipoCobranca:'fixo' },
   ];
   state.canais = [
-    { id: 'canal-fisica', nome:'Física', comissao: 0 },
-    { id: 'canal-shopee', nome:'Shopee', comissao: 0.14 },
-    { id: 'canal-mercadolivre', nome:'Mercado Livre', comissao: 0.16 },
+    { id: 'canal-fisica', nome:'Física', comissao: 0, faixas:[{ de:0, comissao:0, taxaFixa:0 }] },
+    { id: 'canal-shopee', nome:'Shopee', comissao: 0.20, faixas: FAIXAS_SHOPEE_2026.map(f=>({ ...f })) },
+    { id: 'canal-mercadolivre', nome:'Mercado Livre', comissao: 0.16, faixas: faixasMercadoLivre(0.16) },
   ];
 }
 function uid(){ return Math.random().toString(36).slice(2,10); }
@@ -765,38 +793,73 @@ function custoHoraImpressora(imp){
 // Comissão do canal escolhido no pedido, consultando o catálogo (aba "Canais de Venda").
 // Sem canal definido ou canal removido do catálogo, comissão cai pra 0% — mesmo comportamento
 // de antes de canais existirem.
-function comissaoDoCanal(canalVendaId, canaisCat){
-  canaisCat = canaisCat || [];
-  const canal = canaisCat.find(c => c.id === canalVendaId);
-  return canal ? (canal.comissao||0) : 0;
+function faixasDoCanal(canal){
+  if (!canal) return [{ de:0, comissao:0, taxaFixa:0 }];
+  const f = (Array.isArray(canal.faixas) && canal.faixas.length) ? canal.faixas : [{ de:0, comissao:canal.comissao||0, taxaFixa:canal.taxaFixa||0 }];
+  const out = f.map(x=>({ de:Math.max(0,+x.de||0), comissao:Math.max(0,+x.comissao||0), taxaFixa:Math.max(0,+x.taxaFixa||0) })).sort((a,b)=>a.de-b.de);
+  out[0].de = 0; // a primeira faixa sempre começa em R$0
+  return out;
 }
+function faixasDoCanalId(canalVendaId, canaisCat){ return faixasDoCanal((canaisCat||[]).find(c=>c.id===canalVendaId)); }
+function faixaParaPreco(faixas, precoItem){ let f = faixas[0]; faixas.forEach(x=>{ if (precoItem >= x.de - 1e-9) f = x; }); return f; }
+function maiorComissaoCanal(canal){ return faixasDoCanal(canal).reduce((m,f)=>Math.max(m,f.comissao),0); }
+function descreverFaixa(f){ return `${fmtP(f.comissao)}${f.taxaFixa>0?` + ${fmtR(f.taxaFixa)}/item`:''}`; }
+// Mantida por compatibilidade: comissão percentual da primeira faixa.
+function comissaoDoCanal(canalVendaId, canaisCat){ return faixasDoCanalId(canalVendaId, canaisCat)[0].comissao; }
 
-// Pura: preço a partir de um custo total já fechado + configuração de percentuais.
-function computePricing(custoTotal, cfg){
-  const somaPerc = (cfg.percImpostos||0)+(cfg.percComissao||0)+(cfg.percMargem||0);
-  const percentuaisValidos = somaPerc < 1;
-  const denomMin = 1 - (cfg.percImpostos||0) - (cfg.percComissao||0);
-  const denomRec = denomMin - (cfg.percMargem||0);
-  const precoMinimo = denomMin > 0 ? custoTotal / denomMin : 0;
-  const precoRecomendado = (percentuaisValidos && denomRec > 0) ? custoTotal / denomRec : 0;
+// Pura: preço TOTAL a partir de um custo total já fechado.
+//   preço = custo + impostos + operação/mão de obra + comissão do canal + lucro
+//   impostos, operação, comissão % e margem são % do PREÇO; a taxa fixa do canal é R$ por item.
+//   → preço = (custo + qtd × taxaFixa) ÷ (1 − impostos − operação − comissão − margem)
+// Com faixas, a comissão depende do preço de cada item (preço ÷ qtd); o motor testa cada faixa e
+// fica com o menor preço que atinge a margem e cai dentro da própria faixa. Se o preço calculado
+// "pula" a faixa (ex.: daria R$79,99 numa faixa e R$80 na outra), usa o início da faixa seguinte,
+// que garante margem igual ou maior que a desejada.
+// `faixas` e `qtd` são opcionais (sem eles, usa cfg.percComissao sem taxa fixa — usado pelos testes).
+function computePricing(custoTotal, cfg, faixas, qtd){
+  faixas = (faixas && faixas.length) ? faixas : [{ de:0, comissao: cfg.percComissao||0, taxaFixa:0 }];
+  const q = Math.max(1, qtd||0);
+  const percFixos = (cfg.percImpostos||0) + (cfg.percOperacional||0);
+  const margem = cfg.percMargem||0;
+
+  function resolver(percMargem){
+    let melhor = null;
+    faixas.forEach((f,i)=>{
+      const denom = 1 - percFixos - f.comissao - percMargem;
+      if (denom <= 0) return;
+      const P = (custoTotal + q*f.taxaFixa) / denom;
+      const cand = Math.max(P, f.de*q);
+      const prox = faixas[i+1];
+      if (prox && cand/q >= prox.de - 1e-9) return; // esse preço já cairia na faixa seguinte
+      if (melhor === null || cand < melhor) melhor = cand;
+    });
+    return melhor;
+  }
+  const precoMinimoRes = resolver(0);
+  const precoRecRes = resolver(margem);
+  const percentuaisValidos = precoRecRes !== null;
+  const precoMinimo = precoMinimoRes ?? 0;
+  const precoRecomendado = precoRecRes ?? 0;
 
   function breakdown(preco){
+    const f = faixaParaPreco(faixas, preco/q);
     const impostoV = preco * (cfg.percImpostos||0);
-    const comissaoV = preco * (cfg.percComissao||0);
-    const lucro = preco - custoTotal - impostoV - comissaoV;
+    const operacionalV = preco * (cfg.percOperacional||0);
+    const comissaoPctV = preco * f.comissao;
+    const taxaFixaV = preco > 0 ? q * f.taxaFixa : 0;
+    const comissaoV = comissaoPctV + taxaFixaV;
+    const lucro = preco - custoTotal - impostoV - operacionalV - comissaoV;
     const margemReal = preco > 0 ? lucro / preco : 0;
     const markup = custoTotal > 0 ? (preco / custoTotal - 1) : 0;
     const abaixoMinimo = preco < precoMinimo - 1e-9;
-    return { preco, impostoV, comissaoV, lucro, margemReal, markup, abaixoMinimo };
+    return { preco, impostoV, operacionalV, comissaoV, comissaoPctV, taxaFixaV, faixa:f, lucro, margemReal, markup, abaixoMinimo };
   }
 
   const recomendado = breakdown(precoRecomendado);
-  const precoPromocional = precoRecomendado * (1 - (cfg.descPromocional||0));
-  const promocional = breakdown(precoPromocional);
-  const precoAtacado = precoRecomendado * (1 - (cfg.descAtacado||0));
-  const atacado = breakdown(precoAtacado);
+  const promocional = breakdown(precoRecomendado * (1 - (cfg.descPromocional||0)));
+  const atacado = breakdown(precoRecomendado * (1 - (cfg.descAtacado||0)));
 
-  return { precoMinimo, recomendado, promocional, atacado, percentuaisValidos };
+  return { precoMinimo, recomendado, promocional, atacado, percentuaisValidos, breakdown };
 }
 
 // Gera a lista individual de fornadas (Prioridade 1 do documento de spec): cada fornada cheia
@@ -930,6 +993,16 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
           : 0;
         return { lineId: d.lineId, materialId: d.materialId, pesoTotalItem, precoGrama: d.precoGrama, custoItem: pesoTotalItem*d.precoGrama, nome: d.nome };
       });
+
+      // Completar fornada: as peças extras vão pro estoque e serão vendidas depois — o cliente paga
+      // só a parte das peças que pediu (mesma regra do rateio). Antes, o custo das peças extras
+      // entrava inteiro neste orçamento.
+      if (producaoLote.completar && producaoLote.producaoTotal > 0){
+        const fator = qtd / producaoLote.producaoTotal;
+        producaoLote.fatorCobrado = fator;
+        pesoTotal *= fator; tempoImpressaoTotal *= fator; custoMaterial *= fator;
+        detalheMateriaisItens = detalheMateriaisItens.map(d=>({ ...d, pesoTotalItem:d.pesoTotalItem*fator, custoItem:d.custoItem*fator }));
+      }
     }
   }
 
@@ -972,9 +1045,12 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
 
   // A comissão usada no preço vem do canal de venda escolhido neste pedido, não de um valor
   // único fixo — cada canal (física/Shopee/Mercado Livre) tem sua própria taxa configurada.
-  const cfgComComissaoDoCanal = { ...cfg, percComissao: comissaoDoCanal(p.canalVendaId, canaisCat) };
-  const pricing = computePricing(custoTotal, cfgComComissaoDoCanal);
+  const pricing = computePricing(custoTotal, cfg, faixasDoCanalId(p.canalVendaId, canaisCat), qtd);
   const precoUnitario = qtd > 0 ? pricing.recomendado.preco / qtd : 0;
+  // Desconto comercial (R$) dado neste orçamento: reduz o lucro real — antes só aparecia no PDF e a
+  // lista de orçamentos mostrava um lucro maior do que o de verdade.
+  const descontoComercial = Math.max(0, p.descontoComercial||0);
+  const final = pricing.breakdown(Math.max(0, pricing.recomendado.preco - descontoComercial));
 
   return {
     qtd, pesoTotal, tempoImpressaoTotal, producaoLote,
@@ -983,7 +1059,7 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
     maoObraTotal,
     custoProdutivoAntesRisco, custoRisco, custoProdutivoAposRisco,
     custoExtrasItens, custosIndiretos,
-    custoTotal, precoUnitario,
+    custoTotal, precoUnitario, descontoComercial, final,
     ...pricing
   };
 }
@@ -1015,8 +1091,9 @@ function validatePedidoForSave(p, cfg){
   const mat = state.materiais.find(m=>m.id===p.materialId);
   const imp = state.impressoras.find(i=>i.id===p.impressoraId);
   if (imp && (!(imp.vidaUtil>0) || !(imp.horasMes>0))) errs.push('A impressora selecionada tem vida útil ou horas produtivas/mês zeradas — corrija em Impressoras.');
-  const soma = (cfg.percImpostos||0)+comissaoDoCanal(p.canalVendaId, state.canais)+(cfg.percMargem||0);
-  if (soma >= 1) errs.push('Impostos + comissão + margem somam 100% ou mais — ajuste em Configurações antes de salvar.');
+  const canalSel = state.canais.find(c=>c.id===p.canalVendaId);
+  const soma = (cfg.percImpostos||0)+(cfg.percOperacional||0)+maiorComissaoCanal(canalSel)+(cfg.percMargem||0);
+  if (soma >= 1) errs.push('Impostos + operação + comissão + margem somam 100% ou mais — ajuste em Configurações antes de salvar.');
   if (cfg.impedirPrecoAbaixoMinimo && imp){
     const r = calcPedidoCore(p, cfg, mat, imp, state.extras, state.canais, state.materiais);
     if (r.promocional.abaixoMinimo) errs.push('O preço promocional configurado ficaria abaixo do preço mínimo — ajuste o desconto ou desative essa trava em Configurações.');
@@ -1059,7 +1136,7 @@ function runSelfTests(){
 
   // Teste 1 — preço recomendado
   {
-    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percComissao:0, percMargem:0.30 };
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0, percComissao:0, percMargem:0.30 };
     const r = computePricing(100, cfg);
     push('Teste 1 — Preço recomendado (custo 100, imposto 6%, margem 30%)',
       Math.abs(r.recomendado.preco - 156.25) < 0.01,
@@ -1078,7 +1155,7 @@ function runSelfTests(){
 
   // Teste 4 — alerta de preço abaixo do mínimo
   {
-    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percComissao:0, percMargem:0.30, descPromocional:0.90 };
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0, percComissao:0, percMargem:0.30, descPromocional:0.90 };
     const r = computePricing(100, cfg);
     push('Teste 4 — Preço abaixo do mínimo gera alerta',
       r.promocional.abaixoMinimo === true,
@@ -1371,6 +1448,65 @@ function runSelfTests(){
       `fornadas=${JSON.stringify(r.producaoLote.fornadas.map(f=>f.unidades))} (esperado [10,10,5])`);
   }
 
+  // Teste 27 — operação e mão de obra como % do preço (7%)
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0.07, percMargem:0.30 };
+    const r = computePricing(100, cfg);
+    push('Teste 27 — Operação/mão de obra 7%: preço = 100 ÷ (1 − 6% − 7% − 30%) = R$175,44, margem real 30%',
+      Math.abs(r.recomendado.preco - 100/0.57) < 0.01 && Math.abs(r.recomendado.operacionalV/r.recomendado.preco - 0.07) < 1e-9 && Math.abs(r.recomendado.margemReal - 0.30) < 1e-9,
+      `preço R$${r.recomendado.preco.toFixed(2)}, operação ${fmtP(r.recomendado.operacionalV/r.recomendado.preco)}, margem ${fmtP(r.recomendado.margemReal)}`);
+  }
+
+  // Teste 28 — Shopee item barato: 20% + R$4,50 por item
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0, percOperacional:0, percMargem:0.30 };
+    const r = computePricing(5, cfg, FAIXAS_SHOPEE_2026, 1);
+    push('Teste 28 — Shopee, custo R$5: preço = (5 + 4,50) ÷ (1 − 20% − 30%) = R$19,00, comissão R$8,30, margem 30%',
+      Math.abs(r.recomendado.preco - 19) < 0.01 && Math.abs(r.recomendado.comissaoV - 8.30) < 0.01 && Math.abs(r.recomendado.margemReal - 0.30) < 1e-9,
+      `preço R$${r.recomendado.preco.toFixed(2)}, comissão R$${r.recomendado.comissaoV.toFixed(2)}, margem ${fmtP(r.recomendado.margemReal)}`);
+  }
+
+  // Teste 29 — taxa fixa da Shopee é por ITEM: 10 peças pagam 10 × R$4,50
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0, percOperacional:0, percMargem:0.30 };
+    const r = computePricing(50, cfg, FAIXAS_SHOPEE_2026, 10);
+    push('Teste 29 — Shopee, 10 peças, custo R$50: taxa fixa 10 × R$4,50 = R$45, preço R$190 (R$19/peça)',
+      Math.abs(r.recomendado.taxaFixaV - 45) < 0.01 && Math.abs(r.recomendado.preco - 190) < 0.01,
+      `taxa fixa R$${r.recomendado.taxaFixaV.toFixed(2)}, preço R$${r.recomendado.preco.toFixed(2)}`);
+  }
+
+  // Teste 30 — salto de faixa: o preço calculado não cabe na faixa barata e fica abaixo da cara →
+  // usa o início da faixa seguinte, com margem igual ou maior que a desejada
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0, percOperacional:0, percMargem:0.30 };
+    const faixas = [{ de:0, comissao:0.20, taxaFixa:0 }, { de:100, comissao:0.10, taxaFixa:0 }];
+    const r = computePricing(55, cfg, faixas, 1);
+    push('Teste 30 — Salto de faixa (custo 55): faixa 20% daria R$110 (fora), faixa 10% daria R$91,67 (fora) → R$100, margem ≥ 30%',
+      Math.abs(r.recomendado.preco - 100) < 0.01 && r.recomendado.margemReal >= 0.30 - 1e-9,
+      `preço R$${r.recomendado.preco.toFixed(2)}, margem ${fmtP(r.recomendado.margemReal)}`);
+  }
+
+  // Teste 31 — completar fornada não cobra do cliente o custo das peças de estoque
+  {
+    const cfg = { ...DEFAULT_CONFIG };
+    const materiaisCat = [{ id:'m1', pesoRolo:1000, precoRolo:100 }];
+    const base = { quantidade:25, usaLote:true, capacidadeFornada:10, tempoImpressao:2, materiaisItens:[{ lineId:'a', materialId:'m1', peso:120 }] };
+    const rSo = calcPedidoCore(pedidoTeste(base), cfg, null, null, [], [], materiaisCat);
+    const rCompl = calcPedidoCore(pedidoTeste({ ...base, completarFornada:true }), cfg, null, null, [], [], materiaisCat);
+    push('Teste 31 — Completar fornada (30 produzidas, 25 vendidas): cliente paga só 25/30 do custo (300g, 5h), igual a produzir só 25',
+      Math.abs(rCompl.pesoTotal - 300) < 0.01 && Math.abs(rCompl.tempoImpressaoTotal - 5) < 0.01 && Math.abs(rCompl.custoTotal - rSo.custoTotal) < 0.01,
+      `peso cobrado ${rCompl.pesoTotal.toFixed(0)}g, tempo ${rCompl.tempoImpressaoTotal.toFixed(2)}h, custo R$${rCompl.custoTotal.toFixed(2)} vs R$${rSo.custoTotal.toFixed(2)}`);
+  }
+
+  // Teste 32 — desconto comercial sai do lucro
+  {
+    const cfg = { ...DEFAULT_CONFIG, percFalha:0, percPerdas:0, custosIndiretosHora:0 };
+    const r = calcPedidoCore(pedidoTeste({ quantidade:1, maoObraValor:50, descontoComercial:10 }), cfg, null, null);
+    push('Teste 32 — Desconto comercial de R$10 reduz o total e o lucro (antes só aparecia no PDF)',
+      Math.abs(r.final.preco - (r.recomendado.preco - 10)) < 0.001 && r.final.lucro < r.recomendado.lucro,
+      `total R$${r.recomendado.preco.toFixed(2)} → R$${r.final.preco.toFixed(2)}, lucro R$${r.recomendado.lucro.toFixed(2)} → R$${r.final.lucro.toFixed(2)}`);
+  }
+
   return out;
 }
 
@@ -1532,10 +1668,10 @@ function fieldCheckbox(key, checked, label){
 }
 function viewConfig(){
   const c = state.config;
-  const maiorComissao = state.canais.reduce((mx,ch)=>Math.max(mx, ch.comissao||0), 0);
-  const soma = (c.percImpostos||0)+maiorComissao+(c.percMargem||0);
+  const maiorComissao = state.canais.reduce((mx,ch)=>Math.max(mx, maiorComissaoCanal(ch)), 0);
+  const soma = (c.percImpostos||0)+(c.percOperacional||0)+maiorComissao+(c.percMargem||0);
   return `<h1>Configurações</h1><p class="lead">Esses valores alimentam todos os cálculos automaticamente.</p>
-    ${soma>=1 ? `<div class="tag-note err">⚠️ Impostos + a maior comissão de canal + margem somam ${fmtP(soma)} — nenhum preço poderá ser calculado enquanto isso não for corrigido.</div>` : ''}
+    ${soma>=1 ? `<div class="tag-note err">⚠️ Impostos + operação + a maior comissão de canal + margem somam ${fmtP(soma)} — nenhum preço poderá ser calculado enquanto isso não for corrigido.</div>` : ''}
     <div class="card"><p class="card-note" style="margin:0;"><strong>Valores iniciais de referência:</strong> configurados para uma operação pequena de impressão 3D com Bambu Lab A1 no Espírito Santo. "Custos indiretos/hora" já vem calibrado com um overhead real de home office (internet ÷ horas produtivas/mês) — os demais valores (energia, mão de obra, impostos, preços dos materiais) ainda são só ponto de partida, ajuste conforme sua realidade.</p></div>
     <div class="card"><h2>Energia e máquina (padrão)</h2>
       <p class="card-note">Usado quando um pedido não tem impressora selecionada. "Potência" aqui é consumo médio estimado, não a potência nominal da fonte.</p>
@@ -1548,10 +1684,10 @@ function viewConfig(){
         ${fieldNum('horasMesPadrao', c.horasMesPadrao, 'Horas produtivas/mês padrão', '1')}
       </div></div>
     <div class="card"><h2>Mão de obra e custos indiretos</h2><div class="grid">
-        ${fieldNum('maoObraPadrao', c.maoObraPadrao, 'Mão de obra padrão (R$/pedido)')}
+        ${fieldNum('maoObraPadrao', c.maoObraPadrao, 'Mão de obra extra padrão (R$/pedido, opcional)')}
         ${fieldNum('custosIndiretosHora', c.custosIndiretosHora, 'Custos indiretos / overhead (R$/hora de impressão)')}
       </div>
-      <p class="card-note" style="margin-top:10px;">"Mão de obra padrão" só pré-preenche novos orçamentos — ajuste o valor por pedido conforme o trabalho real daquela peça. "Custos indiretos/overhead" é o rateio de despesas administrativas/estruturais (aluguel, internet, software etc.) sobre o tempo de impressão — não é depreciação nem custo direto da máquina, que já são calculados separadamente. Fórmula rápida se seu overhead mudar: <strong>overhead mensal fixo ÷ horas produtivas/mês</strong> (ex.: R$119 de internet ÷ 180h ≈ R$0,66/h).</p>
+      <p class="card-note" style="margin-top:10px;">A mão de obra do dia a dia já está coberta por <strong>"Operação e mão de obra"</strong> (% do preço, em "Perdas, risco, impostos e margem"). "Mão de obra extra" é só para trabalhos fora do comum (pintura, montagem demorada) e pré-preenche novos orçamentos com o valor informado. "Custos indiretos/overhead" é o rateio de despesas administrativas/estruturais (aluguel, internet, software etc.) sobre o tempo de impressão — não é depreciação nem custo direto da máquina, que já são calculados separadamente. Fórmula rápida se seu overhead mudar: <strong>overhead mensal fixo ÷ horas produtivas/mês</strong> (ex.: R$119 de internet ÷ 180h ≈ R$0,66/h).</p>
       </div>
     <div class="card"><h2>Perdas, risco, impostos e margem</h2>
       <p class="card-note">"Reserva para falhas/reimpressões" não é uma previsão de que essa % das peças vai falhar — é uma reserva de custo incorporada ao preço para cobrir o risco médio de ter que refazer uma impressão. A comissão de venda agora é por canal — configure em "Canais de Venda" no menu.</p>
@@ -1559,6 +1695,7 @@ function viewConfig(){
         ${fieldNum('percPerdas', c.percPerdas, 'Perdas de material (0–1)')}
         ${fieldNum('percFalha', c.percFalha, 'Reserva para falhas/reimpressões (0–1)')}
         ${fieldNum('percImpostos', c.percImpostos, 'Impostos (0–1)')}
+        ${fieldNum('percOperacional', c.percOperacional, 'Operação e mão de obra (0–1, % do preço)')}
         ${fieldNum('percMargem', c.percMargem, 'Margem líquida desejada (0–1)')}
         ${fieldNum('descPromocional', c.descPromocional, 'Desconto promocional (0–1)')}
         ${fieldNum('descAtacado', c.descAtacado, 'Desconto atacado (0–1)')}
@@ -1567,16 +1704,25 @@ function viewConfig(){
     </div>`;
 }
 function viewCanais(){
-  const rows = state.canais.map(ch => `<tr data-id="${ch.id}">
-      <td><input data-cancat="nome" value="${ch.nome}" style="min-width:160px"></td>
-      <td><input data-cancat="comissao" type="number" min="0" step="0.01" value="${ch.comissao}" style="width:100px" class="num"></td>
-      <td><button class="btn danger small" data-del-cancat="${ch.id}">Remover</button></td></tr>`).join('');
-  return `<h1>Canais de Venda</h1><p class="lead">Cadastre os canais que você vende (loja física, Shopee, Mercado Livre etc.) com a comissão de cada um. Depois é só escolher o canal em cada orçamento e o preço já sai com a taxa certa embutida.</p>
-    <div class="card"><div class="toolbar"><h2 style="margin:0">Canais cadastrados</h2>
-        <button class="btn" id="add-canal">+ Adicionar canal</button></div>
-      <table><thead><tr><th>Canal</th><th>Comissão (0–1)</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="3"><div class="empty">Nenhum canal cadastrado ainda.</div></td></tr>`}</tbody></table></div>
-    <div class="card"><p class="card-note" style="margin:0;">Exemplo: 0,14 = 14%. Física (venda direta) normalmente fica em 0%; confira a taxa atual do Shopee/Mercado Livre na sua conta antes de confiar no número.</p></div>`;
+  const blocos = state.canais.map(ch => {
+    const faixas = (Array.isArray(ch.faixas) && ch.faixas.length) ? ch.faixas : [{ de:0, comissao: ch.comissao||0, taxaFixa: ch.taxaFixa||0 }];
+    const linhas = faixas.map((f,i)=>`<tr>
+        <td><input type="number" min="0" step="0.01" class="num" style="width:110px" data-faixa="${ch.id}" data-fi="${i}" data-fk="de" value="${i===0?0:f.de}" ${i===0?'disabled':''}></td>
+        <td><input type="number" min="0" step="0.01" class="num" style="width:90px" data-faixa="${ch.id}" data-fi="${i}" data-fk="comissao" value="${f.comissao}"></td>
+        <td><input type="number" min="0" step="0.01" class="num" style="width:100px" data-faixa="${ch.id}" data-fi="${i}" data-fk="taxaFixa" value="${f.taxaFixa||0}"></td>
+        <td>${i>0 ? `<button class="btn danger small" data-del-faixa="${ch.id}" data-fi="${i}">Remover</button>` : ''}</td></tr>`).join('');
+    return `<div class="card" data-id="${ch.id}">
+      <div class="toolbar" style="gap:10px;"><input data-cancat="nome" value="${ch.nome}" style="max-width:260px; font-weight:700;">
+        <button class="btn danger small" data-del-cancat="${ch.id}">Remover canal</button></div>
+      <table><thead><tr><th>Preço do item a partir de (R$)</th><th>Comissão (0–1)</th><th>Taxa fixa por item (R$)</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody></table>
+      <div style="margin-top:10px;"><button class="btn ghost small" data-add-faixa="${ch.id}">+ Faixa de preço</button></div>
+    </div>`;
+  }).join('');
+  return `<h1>Canais de Venda</h1><p class="lead">Cada canal tem a comissão (%) e a taxa fixa por item. Se a taxa muda conforme o preço da peça (como na Shopee), cadastre uma faixa para cada preço — o app escolhe a faixa certa sozinho ao calcular o preço.</p>
+    <div class="toolbar"><span></span><button class="btn" id="add-canal">+ Adicionar canal</button></div>
+    ${blocos || `<div class="card"><div class="empty">Nenhum canal cadastrado ainda.</div></div>`}
+    <div class="card"><p class="card-note" style="margin:0;">Exemplo: 0,20 = 20%. "Preço do item a partir de" é o preço de <strong>cada peça</strong> (não do pedido inteiro). Valores de referência (dez/2026): <strong>Shopee</strong> até R$79,99: 20% + R$4,50 · R$80–99,99: 14% + R$16 · R$100–199,99: 14% + R$20 · a partir de R$200: 14% + R$26 (conta CPF acima de 450 pedidos em 90 dias: +R$3 por item). <strong>Mercado Livre</strong>: Clássico 10–14%, Premium 15–19% conforme a categoria, mais um custo por unidade abaixo de R$79 que varia com o peso (R$6,50 é uma referência; o frete é à parte). Confira sempre na sua conta antes de confiar no número.</p></div>`;
 }
 function compraDraftPadrao(m){
   if (m) return { nome:m.nome, marca:m.marca||'', tipo:m.tipo||'PLA', pesoRolo:m.pesoRolo, precoRolo:m.precoRolo, fornecedor:'', data:new Date().toISOString().slice(0,10) };
@@ -1685,7 +1831,7 @@ function viewNovoPedido(){
   if (!Array.isArray(draft.materiaisItens)) draft.materiaisItens = [];
   const r = calcPedido(draft);
   const impOpts = state.impressoras.map(i=>`<option value="${i.id}" ${i.id===draft.impressoraId?'selected':''}>${i.nome}</option>`).join('');
-  const canalOpts = state.canais.map(ch=>`<option value="${ch.id}" ${ch.id===draft.canalVendaId?'selected':''}>${ch.nome} — comissão ${fmtP(ch.comissao||0)}</option>`).join('');
+  const canalOpts = state.canais.map(ch=>`<option value="${ch.id}" ${ch.id===draft.canalVendaId?'selected':''}>${ch.nome} — ${faixasDoCanal(ch).length>1 ? 'comissão por faixa de preço' : 'comissão '+descreverFaixa(faixasDoCanal(ch)[0])}</option>`).join('');
   const canalAtual = state.canais.find(ch=>ch.id===draft.canalVendaId);
   const noRes = !state.materiais.length || !state.impressoras.length;
   const precoInvalido = !r.percentuaisValidos;
@@ -1726,7 +1872,7 @@ function viewNovoPedido(){
                 <div class="field"><label>Desconto comercial (R$)</label><input type="number" min="0" step="0.01" data-p="descontoComercial" value="${draft.descontoComercial}"></div>
               </div>
               <div class="field" style="margin-top:10px;"><label>Observações / condições (aparece no PDF)</label><textarea data-p="observacoes" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-family:var(--sans); font-size:13.5px; background:var(--input-bg); color:var(--ink);" placeholder="ex: pagamento 50% na aprovação, prazo de 7 dias úteis...">${draft.observacoes}</textarea></div>
-              <p class="card-note" style="margin-top:10px;">${state.canais.length ? `Comissão aplicada neste orçamento: <strong>${fmtP(canalAtual?.comissao||0)}</strong> (${canalAtual?.nome||'nenhum canal'}). Cadastre ou ajuste canais em "Canais de Venda" no menu.` : 'Nenhum canal cadastrado ainda — vá em "Canais de Venda" no menu pra criar (ex.: Física, Shopee, Mercado Livre).'}${draft.descontoComercial>0 ? ` O desconto comercial só aparece no PDF (subtotal/desconto/total) — não altera os cálculos internos de custo/margem.` : ''}</p>
+              <p class="card-note" style="margin-top:10px;">${state.canais.length ? `Comissão aplicada neste orçamento: <strong>${descreverFaixa(r.recomendado.faixa)}</strong> (${canalAtual?.nome||'nenhum canal'}${faixasDoCanal(canalAtual).length>1 ? `, faixa de itens a partir de ${fmtR(r.recomendado.faixa.de)}` : ''}). Cadastre ou ajuste canais em "Canais de Venda" no menu.` : 'Nenhum canal cadastrado ainda — vá em "Canais de Venda" no menu pra criar (ex.: Física, Shopee, Mercado Livre).'}${draft.descontoComercial>0 ? ` O desconto comercial sai do lucro: veja "Total com desconto" no resultado.` : ''}</p>
             </div>
           </details>
         </div>
@@ -1739,7 +1885,7 @@ function viewNovoPedido(){
             <div class="field"><label>Impressora</label><select data-p="impressoraId">${impOpts}</select></div>
             ${draft.usaLote ? `<div class="field"><label>Peças por fornada (capacidade)</label><input type="number" min="1" step="1" data-p="capacidadeFornada" value="${draft.capacidadeFornada}"></div>` : ''}
             ${fieldDHM("tempoImpressao", draft.usaLote ? "Tempo de UMA fornada cheia" : "Tempo de impressão (do lote inteiro)")}
-            <div class="field"><label>Mão de obra (R$)</label><input type="number" min="0" step="0.01" data-p="maoObraValor" value="${draft.maoObraValor}"></div>
+            <div class="field"><label>Mão de obra extra (R$, opcional)</label><input type="number" min="0" step="0.01" data-p="maoObraValor" value="${draft.maoObraValor}"></div>
           </div>
           ${draft.usaLote ? `
           <div class="field" style="max-width:420px; margin-top:12px;">
@@ -1797,7 +1943,7 @@ function viewNovoPedido(){
           </div>` : ''}
           ${r.producaoLote.completar ? `
           <div class="tag-note info" style="margin-top:10px;">
-            Completando a fornada: produção real de <strong>${r.producaoLote.producaoTotal} peças</strong>, mas o orçamento continua cobrando só as <strong>${draft.quantidade} pedidas</strong>. As outras ${r.producaoLote.excedente} ficam registradas como excedente/estoque.
+            Completando a fornada: produção real de <strong>${r.producaoLote.producaoTotal} peças</strong>, mas o orçamento cobra só o custo das <strong>${draft.quantidade} pedidas</strong>. O custo das outras ${r.producaoLote.excedente} fica no estoque, para quando elas forem vendidas.
             <button type="button" class="btn ghost small" style="margin-left:8px;" data-completar-fornada="0">Desfazer</button>
           </div>` : ''}
           ${r.producaoLote.fornadas.length===0 ? `<p class="card-note" style="margin-top:10px;">Informe a quantidade e a capacidade da fornada acima.</p>` : ''}
@@ -1806,7 +1952,7 @@ function viewNovoPedido(){
           ${!draft.usaLote ? `
           <p class="card-note" style="margin-top:10px;">${draft.quantidade>1
             ? `Como a quantidade acima é <strong>${draft.quantidade}</strong>, esse tempo é o do <strong>lote inteiro</strong> — se você fatiar as ${draft.quantidade} peças juntas no Bambu Studio, use o tempo total que ele mostra pra chapa toda, sem dividir. A divisão por peça é automática, lá embaixo em "Preço unitário".`
-            : `Tempo total que a impressora leva pra produzir esse pedido. Mão de obra é um valor fixo que você define pra esse pedido, sem precisar detalhar tarefa por tarefa.`}</p>
+            : `Tempo total que a impressora leva pra produzir esse pedido. A mão de obra normal já entra como % do preço (Configurações → Operação e mão de obra); use "Mão de obra extra" só para trabalho fora do comum.`}</p>
           ` : ''}
 
           <h2 style="margin-top:20px; font-size:14px;">Filamentos usados</h2>
@@ -1849,7 +1995,7 @@ function viewNovoPedido(){
         </details>
         </div>
       <div class="result-col"><div class="card result-panel"><h2>Resultado <span class="lock-tag">calculado</span></h2>
-          ${precoInvalido ? `<div class="tag-note err">⚠️ Impostos + comissão + margem somam 100% ou mais em Configurações — nenhum preço pode ser calculado.</div>
+          ${precoInvalido ? `<div class="tag-note err">⚠️ Impostos + operação + comissão + margem somam 100% ou mais — nenhum preço pode ser calculado. Ajuste em Configurações ou em Canais de Venda.</div>
           <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
             <button class="btn ghost" id="cancel-pedido">Cancelar</button>
           </div>` : `
@@ -1876,6 +2022,10 @@ function viewNovoPedido(){
           <div class="breakdown" style="margin-top:10px;">
             <div class="line"><span>Preço mínimo — sem margem</span><span>${fmtR(r.precoMinimo)}</span></div>
             <div class="line"><span>Margem líquida</span><span>${fmtP(r.recomendado.margemReal)}</span></div>
+            ${r.descontoComercial>0 ? `
+            <div class="line" style="font-weight:700;"><span>Total com desconto (−${fmtR(r.descontoComercial)})</span><span>${fmtR(r.final.preco)}</span></div>
+            <div class="line"><span>Lucro / margem após o desconto</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
+            ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">⚠️ COM ESSE DESCONTO O PREÇO FICA ABAIXO DO MÍNIMO</div>` : ''}` : ''}
           </div>
           <div style="display:flex; gap:8px; margin-top:16px; flex-wrap:wrap;">
             <button class="btn" id="save-pedido">${editingPedidoId?'Salvar alterações':'Salvar orçamento'}</button>
@@ -1891,14 +2041,15 @@ function viewNovoPedido(){
             <div class="line"><span>Energia</span><span>${fmtR(r.custoEnergia)}</span></div>
             <div class="line"><span>Depreciação da máquina</span><span>${fmtR(r.custoDepreciacao)}</span></div>
             <div class="line"><span>Manutenção da máquina</span><span>${fmtR(r.custoManutencao)}</span></div>
-            <div class="line"><span>Mão de obra</span><span>${fmtR(r.maoObraTotal)}</span></div>
+            ${r.maoObraTotal>0 ? `<div class="line"><span>Mão de obra extra</span><span>${fmtR(r.maoObraTotal)}</span></div>` : ''}
             <div class="line"><span>Reserva para falhas/reimpressões</span><span>${fmtR(r.custoRisco)}</span></div>
             <div class="line"><span>Embalagens e adicionais</span><span>${fmtR(r.custoExtrasItens)}</span></div>
             <div class="line"><span>Custos indiretos rateados</span><span>${fmtR(r.custosIndiretos)}</span></div>
             <div class="line" style="font-weight:700; border-bottom:1px solid var(--ink);"><span>CUSTO TOTAL</span><span>${fmtR(r.custoTotal)}</span></div>
             <div class="line"><span>Preço mínimo — sem margem</span><span>${fmtR(r.precoMinimo)}</span></div>
             <div class="line"><span>Imposto</span><span>${fmtR(r.recomendado.impostoV)}</span></div>
-            <div class="line"><span>Comissão (${canalAtual?.nome||'nenhum canal'})</span><span>${fmtR(r.recomendado.comissaoV)}</span></div>
+            <div class="line"><span>Operação e mão de obra (${fmtP(state.config.percOperacional||0)} do preço)</span><span>${fmtR(r.recomendado.operacionalV)}</span></div>
+            <div class="line"><span>Comissão (${canalAtual?.nome||'nenhum canal'} · ${descreverFaixa(r.recomendado.faixa)})</span><span>${fmtR(r.recomendado.comissaoV)}</span></div>
             <div class="line"><span>Lucro líquido</span><span>${fmtR(r.recomendado.lucro)}</span></div>
             <div class="line"><span>Margem líquida</span><span>${fmtP(r.recomendado.margemReal)}</span></div>
             <div class="line"><span>Markup</span><span>${fmtP(r.recomendado.markup)}</span></div>
@@ -1955,7 +2106,7 @@ function viewListaPedidos(){
   const rows = lista.map(p=>{ const r = calcPedido(p);
     return `<tr><td class="mono">#${p.numero}</td><td>${p.data}</td><td>${p.cliente}</td><td>${p.produto}</td>
       <td class="num">${p.quantidade}</td><td class="num mono">${fmtR(r.custoTotal)}</td>
-      <td class="num mono">${fmtR(r.recomendado.preco)}</td><td class="num mono" style="color:var(--ok)">${fmtR(r.recomendado.lucro)}</td>
+      <td class="num mono">${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
       <td><span class="badge ${statusClass[p.status]||''}">${p.status}</span></td>
       <td class="row-actions"><button class="btn ghost small" data-edit-pedido="${p.id}">Editar</button>
         <button class="btn ghost small" data-dup-pedido="${p.id}">Duplicar</button>
@@ -2130,10 +2281,39 @@ function bindEvents(){
     };
   });
   const addCanal = document.getElementById('add-canal');
-  if (addCanal) addCanal.onclick = ()=>{ state.canais.push({ id:uid(), nome:'Novo canal', comissao:0 }); queueSync(); render(); };
+  if (addCanal) addCanal.onclick = ()=>{ state.canais.push({ id:uid(), nome:'Novo canal', comissao:0, faixas:[{ de:0, comissao:0, taxaFixa:0 }] }); queueSync(); render(); };
   document.querySelectorAll('[data-cancat]').forEach(el=>{
-    el.onchange = ()=>{ const id = el.closest('tr').dataset.id; const ch = state.canais.find(x=>x.id===id); const k = el.dataset.cancat;
+    el.onchange = ()=>{ const id = el.closest('[data-id]').dataset.id; const ch = state.canais.find(x=>x.id===id); const k = el.dataset.cancat;
       ch[k] = (k==='comissao') ? Math.max(0,parseFloat(el.value)||0) : el.value; queueSync(); render(); };
+  });
+  const faixasEditaveis = ch => {
+    if (!Array.isArray(ch.faixas) || !ch.faixas.length) ch.faixas = [{ de:0, comissao: ch.comissao||0, taxaFixa: ch.taxaFixa||0 }];
+    return ch.faixas;
+  };
+  document.querySelectorAll('[data-faixa]').forEach(el=>{
+    el.onchange = ()=>{
+      const ch = state.canais.find(x=>x.id===el.dataset.faixa); if (!ch) return;
+      const fx = faixasEditaveis(ch); const f = fx[+el.dataset.fi]; if (!f) return;
+      f[el.dataset.fk] = Math.max(0, parseFloat(el.value)||0);
+      fx.sort((a,b)=>a.de-b.de);
+      ch.comissao = fx[0].comissao; // compatibilidade com versões antigas do app
+      queueSync(); render();
+    };
+  });
+  document.querySelectorAll('[data-add-faixa]').forEach(el=>{
+    el.onclick = ()=>{
+      const ch = state.canais.find(x=>x.id===el.dataset.addFaixa); if (!ch) return;
+      const fx = faixasEditaveis(ch); const ult = fx[fx.length-1];
+      fx.push({ de: Math.max(ult.de+1, ult.de*2||80), comissao: ult.comissao, taxaFixa: ult.taxaFixa });
+      queueSync(); render();
+    };
+  });
+  document.querySelectorAll('[data-del-faixa]').forEach(el=>{
+    el.onclick = ()=>{
+      const ch = state.canais.find(x=>x.id===el.dataset.delFaixa); if (!ch) return;
+      const fx = faixasEditaveis(ch); fx.splice(+el.dataset.fi, 1);
+      queueSync(); render();
+    };
   });
   document.querySelectorAll('[data-del-cancat]').forEach(el=>{
     el.onclick = ()=>{
