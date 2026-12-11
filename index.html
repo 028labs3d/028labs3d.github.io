@@ -279,6 +279,10 @@ l44 47 -734 -1 -734 -2 -225 -228z"/>
 <script>
 const LS_SETTINGS_KEY = '028labs_github_settings';
 const LS_DATA_KEY = '028labs_local_cache';
+const LS_BASE_KEY = '028labs_base_snapshot'; // última versão que este aparelho confirmou igual no GitHub
+const LS_PENDING_KEY = '028labs_pending';    // '1' = há alterações locais ainda não enviadas
+const LS_DRAFT_KEY = '028labs_rascunho';     // orçamento em andamento
+const LS_SEED_KEY = '028labs_seed_intocado'; // '1' = só os exemplos iniciais, nada editado ainda
 
 // Valores iniciais de referência para uma pequena operação de impressão 3D
 // em Nova Venécia — ES, com Bambu Lab A1 como impressora principal.
@@ -343,7 +347,6 @@ let compraDraft = null;     // { nome, marca, tipo, pesoRolo, precoRolo, fornece
 let editingPedidoId = null;
 let draft = null;
 let saveTimer = null;
-let dirty = false; // true entre uma edição e o push confirmado — nunca fazemos refetch automático nesse meio-tempo
 let formErrors = [];
 
 // ---------- migrations (keep old saved data working with the new model) ----------
@@ -445,77 +448,201 @@ function b64Decode(b64){
   return new TextDecoder().decode(bytes);
 }
 
-// ---------- github sync ----------
-async function ghFetch(){
-  if (!githubConfigured()) return;
-  setSync('busy','Buscando dados do GitHub…');
-  try{
-    const url = `https://api.github.com/repos/${github.owner}/${github.repo}/contents/${encodeURIComponent(github.path)}?ref=${github.branch}`;
-    const res = await fetch(url, { headers: { Authorization:`Bearer ${github.token}`, Accept:'application/vnd.github+json' } });
-    if (res.status === 404){ ghSha = null; setSync('ok','Repositório vazio — será criado no próximo salvamento.'); return; }
-    if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
-    const json = await res.json();
-    ghSha = json.sha;
-    const content = b64Decode(json.content);
-    const remote = JSON.parse(content);
-    state = {
-      config: migrateConfig(remote.config),
-      materiais: remote.materiais||[],
-      impressoras: remote.impressoras||[],
-      extras: migrateExtras(remote.extras, remote.embalagens, remote.adicionais),
-      canais: migrateCanais(remote.canais, remote.config),
-      pedidos: (remote.pedidos||[]).map(migratePedido)
-    };
-    localStorage.setItem(LS_DATA_KEY, JSON.stringify(state));
-    setSync('ok', 'Sincronizado com o GitHub.');
-  } catch(e){
-    setSync('err', 'Falha ao buscar do GitHub: ' + e.message);
-  }
+// ==================================================================
+// SINCRONIZAÇÃO COM O GITHUB (à prova de perda de dados)
+// Cada aparelho guarda 3 coisas no navegador:
+//   - o estado atual (LS_DATA_KEY)
+//   - a "base": a última versão que este aparelho confirmou estar IGUAL no GitHub (LS_BASE_KEY)
+//   - um aviso de "tenho alterações ainda não enviadas" (LS_PENDING_KEY) — sobrevive a fechar a aba
+// Ao sincronizar, o app SEMPRE lê o GitHub primeiro e faz uma mesclagem em 3 vias (base × local ×
+// remoto), item por item (pelo id). Assim, o que foi feito no celular e o que foi feito no
+// computador se somam — nenhum aparelho sobrescreve o outro inteiro.
+// ==================================================================
+function normalizeState(raw){
+  raw = raw || {};
+  return {
+    config: migrateConfig(raw.config),
+    materiais: raw.materiais||[],
+    impressoras: raw.impressoras||[],
+    extras: migrateExtras(raw.extras, raw.embalagens, raw.adicionais),
+    canais: migrateCanais(raw.canais, raw.config),
+    pedidos: (raw.pedidos||[]).map(migratePedido)
+  };
 }
-// Busca APENAS o SHA mais recente do arquivo remoto, sem tocar em `state`.
-// Usada na resolução de conflitos para nunca sobrescrever silenciosamente o estado local.
-async function ghGetLatestSha(){
-  const url = `https://api.github.com/repos/${github.owner}/${github.repo}/contents/${encodeURIComponent(github.path)}?ref=${github.branch}`;
-  const res = await fetch(url, { headers: { Authorization:`Bearer ${github.token}`, Accept:'application/vnd.github+json' } });
-  if (res.status === 404) return null;
+function isPending(){ return localStorage.getItem(LS_PENDING_KEY) === '1'; }
+function setPending(v){ if (v) localStorage.setItem(LS_PENDING_KEY,'1'); else localStorage.removeItem(LS_PENDING_KEY); }
+function loadBase(){ try{ const r = localStorage.getItem(LS_BASE_KEY); return r ? JSON.parse(r) : null; } catch(e){ return null; } }
+function saveBase(s){ localStorage.setItem(LS_BASE_KEY, JSON.stringify(s)); }
+function persistLocal(){ localStorage.setItem(LS_DATA_KEY, JSON.stringify(state)); }
+
+// Comparação estável (ignora a ordem das chaves dos objetos).
+function stableStr(v){
+  if (Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+stableStr(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const igual = (a,b) => stableStr(a) === stableStr(b);
+
+const LISTAS_SYNC = ['materiais','impressoras','extras','canais','pedidos'];
+// Mescla em 3 vias de uma lista de itens com id:
+//  - só um lado mudou o item → vale a mudança desse lado (inclusive exclusão)
+//  - os dois mudaram → vale a edição deste aparelho; exclusão nunca vence uma edição
+function merge3Lista(base, local, remote){
+  const mapa = arr => new Map((arr||[]).filter(x=>x && x.id).map(x=>[x.id,x]));
+  const B = mapa(base), L = mapa(local), R = mapa(remote);
+  const ids = [...R.keys()];
+  L.forEach((_,id)=>{ if (!R.has(id)) ids.push(id); });
+  const out = [];
+  ids.forEach(id=>{
+    const b = B.get(id), l = L.get(id), r = R.get(id);
+    let v;
+    if (igual(l,b)) v = r;
+    else if (igual(r,b)) v = l;
+    else v = (l !== undefined) ? l : r;
+    if (v !== undefined) out.push(v);
+  });
+  return out;
+}
+function merge3Obj(b,l,r){
+  b=b||{}; l=l||{}; r=r||{};
+  const out = {};
+  new Set([...Object.keys(r), ...Object.keys(l)]).forEach(k=>{ out[k] = igual(l[k], b[k]) ? r[k] : l[k]; });
+  return out;
+}
+// Dois aparelhos podem criar orçamentos com o mesmo número ao mesmo tempo. Quem já estava no
+// GitHub mantém o número; o orçamento novo deste aparelho ganha o próximo número livre.
+function renumerarPedidos(s, remote){
+  const idsRemotos = new Set((remote.pedidos||[]).map(p=>p.id));
+  const usados = new Set(s.pedidos.filter(p=>idsRemotos.has(p.id)).map(p=>p.numero));
+  let max = s.pedidos.reduce((m,p)=>Math.max(m, p.numero||0), 0);
+  s.pedidos = s.pedidos.map(p=>{
+    if (idsRemotos.has(p.id)) return p;
+    if (usados.has(p.numero)){ max += 1; usados.add(max); return { ...p, numero:max }; }
+    usados.add(p.numero); return p;
+  });
+  return s;
+}
+function mergeStates(base, local, remote){
+  let merged;
+  if (!base){
+    // Primeira sincronização com esta versão (ou repositório trocado): ainda não sabemos o que já
+    // estava no GitHub. O GitHub vale, mas nada criado só aqui se perde — itens cujo id não existe
+    // no remoto são acrescentados.
+    merged = { config: remote.config };
+    LISTAS_SYNC.forEach(k=>{
+      const r = remote[k]||[];
+      const idsR = new Set(r.map(x=>x.id));
+      merged[k] = [...r, ...(local[k]||[]).filter(x=>!idsR.has(x.id))];
+    });
+  } else {
+    merged = { config: merge3Obj(base.config, local.config, remote.config) };
+    LISTAS_SYNC.forEach(k=>{ merged[k] = merge3Lista(base[k], local[k], remote[k]); });
+  }
+  return normalizeState(renumerarPedidos(merged, remote));
+}
+
+function ghUrl(){
+  const path = (github.path||'data.json').split('/').map(encodeURIComponent).join('/');
+  return `https://api.github.com/repos/${github.owner}/${github.repo}/contents/${path}`;
+}
+function ghHeaders(extra){ return { Authorization:`Bearer ${github.token}`, Accept:'application/vnd.github+json', ...(extra||{}) }; }
+// Lê o arquivo do GitHub SEM cache do navegador (a API do GitHub manda cache de 60s, o que fazia
+// o app às vezes carregar uma versão velha por cima dos dados recém-salvos).
+async function ghLerRemoto(){
+  const url = `${ghUrl()}?ref=${encodeURIComponent(github.branch||'main')}`;
+  const res = await fetch(url, { headers: ghHeaders(), cache:'no-store' });
+  if (res.status === 404) return { sha:null, data:null };
   if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
   const json = await res.json();
-  return json.sha;
+  let texto;
+  if (json.content) texto = b64Decode(json.content);
+  else {
+    // Arquivos acima de 1 MB não vêm embutidos na resposta — busca o conteúdo bruto.
+    const raw = await fetch(url, { headers: ghHeaders({ Accept:'application/vnd.github.raw+json' }), cache:'no-store' });
+    if (!raw.ok) throw new Error(`GitHub respondeu ${raw.status}`);
+    texto = await raw.text();
+  }
+  return { sha: json.sha, data: texto.trim() ? JSON.parse(texto) : null };
 }
-async function ghPush(retry){
-  if (!githubConfigured()) { localStorage.setItem(LS_DATA_KEY, JSON.stringify(state)); return true; }
-  setSync('busy','Salvando no GitHub…');
+async function ghEscrever(data, sha){
+  const body = { message:`Atualiza dados — ${new Date().toLocaleString('pt-BR')}`, content: b64Encode(JSON.stringify(data,null,2)), branch: github.branch||'main' };
+  if (sha) body.sha = sha;
+  const res = await fetch(ghUrl(), { method:'PUT', headers: ghHeaders({ 'Content-Type':'application/json' }), body: JSON.stringify(body), cache:'no-store' });
+  if (res.status === 409 || res.status === 422) return { conflito:true }; // outro aparelho salvou no meio — relê e mescla de novo
+  if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
+  const json = await res.json();
+  return { sha: json.content.sha };
+}
+
+let syncEmAndamento = null;
+let syncDeNovo = false;
+function sincronizar(){
+  if (!githubConfigured()) return Promise.resolve(true);
+  if (syncEmAndamento){ syncDeNovo = true; return syncEmAndamento; }
+  syncEmAndamento = (async ()=>{
+    let ok = false;
+    try{
+      do { syncDeNovo = false; ok = await sincronizarUmaVez(); } while (syncDeNovo && ok);
+    } finally { syncEmAndamento = null; }
+    return ok;
+  })();
+  return syncEmAndamento;
+}
+async function sincronizarUmaVez(){
+  setSync('busy','Sincronizando com o GitHub…');
   try{
-    const url = `https://api.github.com/repos/${github.owner}/${github.repo}/contents/${encodeURIComponent(github.path)}`;
-    const body = { message:`Atualiza dados — ${new Date().toLocaleString('pt-BR')}`, content: b64Encode(JSON.stringify(state,null,2)), branch: github.branch };
-    if (ghSha) body.sha = ghSha;
-    const res = await fetch(url, { method:'PUT', headers:{ Authorization:`Bearer ${github.token}`, Accept:'application/vnd.github+json', 'Content-Type':'application/json' }, body: JSON.stringify(body) });
-    if (res.status === 409){
-      if (retry){
-        // Já tentamos uma vez preservando o estado local e mesmo assim houve outro conflito.
-        // Não sobrescrevemos nada silenciosamente — avisamos e paramos.
-        setSync('err', 'Conflito de sincronização no GitHub — suas alterações NÃO foram perdidas e continuam só neste navegador. Abra a aba Sincronização e tente salvar novamente.');
-        return false;
+    for (let tentativa=0; tentativa<5; tentativa++){
+      // O navegador é a fonte da verdade local (outra aba deste mesmo navegador pode ter salvo algo).
+      try{ const raw = localStorage.getItem(LS_DATA_KEY); if (raw) state = normalizeState(JSON.parse(raw)); } catch(e){}
+      const localAntes = stableStr(state);
+      const remoto = await ghLerRemoto();
+      // Se você editou algo enquanto a leitura acontecia, recomeça — nunca descarta a edição.
+      if (stableStr(state) !== localAntes) continue;
+      const remotoState = remoto.data ? normalizeState(remoto.data) : null;
+      const base = loadBase();
+      const seedIntocado = localStorage.getItem(LS_SEED_KEY) === '1';
+      let final;
+      if (!remotoState) final = state;                                  // arquivo ainda não existe: envia o que há aqui
+      else if (seedIntocado && !isPending()) final = remotoState;       // aparelho novo, só com os exemplos: o GitHub manda
+      else if (!isPending() && base) final = remotoState;               // nada pendente aqui: só baixa
+      else final = mergeStates(base, state, remotoState);               // há alterações locais: mescla item a item
+
+      const mudouAqui = !igual(state, final);
+      state = final; persistLocal();
+      localStorage.removeItem(LS_SEED_KEY);
+      if (mudouAqui) renderSeguro();
+
+      if (remotoState && igual(final, remotoState)){
+        saveBase(final); setPending(false); ghSha = remoto.sha;
+        setSync('ok','Sincronizado às ' + new Date().toLocaleTimeString('pt-BR'));
+        return true;
       }
-      // Preserva `state` local integralmente. Busca só o SHA mais recente para poder tentar de novo.
-      try{
-        ghSha = await ghGetLatestSha();
-      } catch(shaErr){
-        setSync('err', 'Conflito de sincronização no GitHub e falha ao obter a versão mais recente: ' + shaErr.message);
-        return false;
-      }
-      return ghPush(true);
+      const w = await ghEscrever(final, remoto.sha);
+      if (w.conflito) continue;
+      ghSha = w.sha; saveBase(final);
+      if (igual(state, final)) setPending(false); // se você editou durante o envio, continua pendente e vai na próxima
+      setSync('ok','Salvo no GitHub às ' + new Date().toLocaleTimeString('pt-BR'));
+      return true;
     }
-    if (!res.ok) throw new Error(`GitHub respondeu ${res.status}`);
-    const json = await res.json();
-    ghSha = json.content.sha;
-    localStorage.setItem(LS_DATA_KEY, JSON.stringify(state));
-    setSync('ok', 'Salvo no GitHub às ' + new Date().toLocaleTimeString('pt-BR'));
-    return true;
+    setSync('err','Muitas gravações ao mesmo tempo — suas alterações estão guardadas neste aparelho e serão enviadas na próxima sincronização.');
+    return false;
   } catch(e){
-    setSync('err', 'Falha ao salvar no GitHub: ' + e.message);
+    setSync('err', `Sem conexão com o GitHub (${e.message}). Suas alterações estão guardadas neste aparelho e serão enviadas automaticamente.`);
     return false;
   }
+}
+// Re-renderiza sem atrapalhar quem está digitando: se um campo estiver em foco, espera sair dele.
+let renderAdiado = false;
+function renderSeguro(){
+  const ativo = document.activeElement;
+  if (ativo && ativo.closest && ativo.closest('#main') && /^(INPUT|TEXTAREA|SELECT)$/.test(ativo.tagName)){
+    if (!renderAdiado){
+      renderAdiado = true;
+      ativo.addEventListener('blur', ()=>{ renderAdiado = false; setTimeout(render, 0); }, { once:true });
+    }
+    return;
+  }
+  render();
 }
 function setSync(s,msg){ syncState=s; syncMsg=msg; renderSyncStatus(); }
 function renderSyncStatus(){
@@ -525,48 +652,72 @@ function renderSyncStatus(){
     el.innerHTML = `<span class="sync-dot off"></span>Dados salvos só neste navegador`;
     return;
   }
-  el.innerHTML = `<span class="sync-dot ${syncState}"></span>${syncMsg}`;
+  const pend = isPending() && syncState!=='busy' ? ' <span style="color:#e8a83c">(alterações a enviar)</span>' : '';
+  el.innerHTML = `<span class="sync-dot ${syncState}"></span>${syncMsg}${pend}`;
 }
 function queueSync(){
-  dirty = true;
-  localStorage.setItem(LS_DATA_KEY, JSON.stringify(state));
+  setPending(true);
+  localStorage.removeItem(LS_SEED_KEY);
+  persistLocal();
+  renderSyncStatus();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async ()=>{ const ok = await ghPush(false); if (ok) dirty = false; }, 1200);
+  saveTimer = setTimeout(()=>{ sincronizar(); }, 800);
 }
-// Ao voltar para a aba/janela, busca a versão mais recente do GitHub automaticamente —
-// mas só quando não há nenhuma alteração local ainda não sincronizada (nunca descarta edição em andamento).
-function autoRefreshOnFocus(){
-  if (githubConfigured() && !dirty){
-    ghFetch().then(render);
+// Sincroniza ao voltar para a aba, ao reconectar e a cada 2 min com a aba aberta. Como a
+// sincronização sempre mescla, isso nunca descarta edição local.
+document.addEventListener('visibilitychange', ()=>{
+  if (document.visibilityState === 'visible') sincronizar();
+  else if (isPending()){ clearTimeout(saveTimer); sincronizar(); } // tenta enviar antes de sair
+});
+window.addEventListener('focus', ()=>sincronizar());
+window.addEventListener('online', ()=>sincronizar());
+// Duas abas abertas no mesmo navegador: quando uma salva, a outra se atualiza na hora.
+window.addEventListener('storage', ev=>{
+  if (ev.key === LS_DATA_KEY && ev.newValue){
+    try{ state = normalizeState(JSON.parse(ev.newValue)); renderSeguro(); } catch(e){}
   }
+  if (ev.key === LS_SETTINGS_KEY) loadSettings();
+});
+setInterval(()=>{ if (document.visibilityState === 'visible') sincronizar(); }, 120000);
+
+// ---------- rascunho do orçamento em andamento (sobrevive a recarregar a página) ----------
+function salvarRascunho(){
+  try{
+    if (draft) localStorage.setItem(LS_DRAFT_KEY, JSON.stringify({ draft, editingPedidoId }));
+    else localStorage.removeItem(LS_DRAFT_KEY);
+  } catch(e){}
 }
-document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') autoRefreshOnFocus(); });
-window.addEventListener('focus', autoRefreshOnFocus);
+function restaurarRascunho(){
+  try{
+    const raw = localStorage.getItem(LS_DRAFT_KEY);
+    if (!raw) return;
+    const r = JSON.parse(raw);
+    if (r && r.draft){ draft = r.draft; editingPedidoId = r.editingPedidoId || null; }
+  } catch(e){}
+}
 
 async function init(){
   applyTheme();
   loadSettings();
+  // Pede ao navegador pra não apagar os dados locais por falta de espaço/inatividade.
+  try{ if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e){}
   try{
     const raw = localStorage.getItem(LS_DATA_KEY);
-    if (raw){
-      const parsed = JSON.parse(raw);
-      state = {
-        config: migrateConfig(parsed.config),
-        materiais: parsed.materiais||[],
-        impressoras: parsed.impressoras||[],
-        extras: migrateExtras(parsed.extras, parsed.embalagens, parsed.adicionais),
-        canais: migrateCanais(parsed.canais, parsed.config),
-        pedidos: (parsed.pedidos||[]).map(migratePedido)
-      };
-    }
+    if (raw) state = normalizeState(JSON.parse(raw));
   } catch(e){}
+  // Só cadastra os exemplos iniciais quando não há nada salvo neste navegador nem no GitHub.
+  if (!githubConfigured() && !state.materiais.length && !state.impressoras.length && !state.pedidos.length){
+    seedExample(); localStorage.setItem(LS_SEED_KEY,'1'); persistLocal();
+  }
+  restaurarRascunho();
+  if (editingPedidoId && !state.pedidos.some(p=>p.id===editingPedidoId)) editingPedidoId = null;
   render();
-  if (githubConfigured()) await ghFetch();
-  // Só cadastra os exemplos iniciais (Bambu Lab A1 + PLA/PETG) quando o estado está
-  // completamente vazio — seja porque nunca houve dados locais, seja porque o
-  // repositório do GitHub configurado ainda não tem nenhum dado salvo. Nunca
-  // sobrescreve nem duplica dados já existentes (locais ou vindos do GitHub).
-  if (!state.materiais.length && !state.impressoras.length && !state.pedidos.length) seedExample();
+  if (githubConfigured()){
+    await sincronizar();
+    if (!state.materiais.length && !state.impressoras.length && !state.pedidos.length){
+      seedExample(); localStorage.setItem(LS_SEED_KEY,'1'); persistLocal();
+    }
+  }
   render();
 }
 // Só roda quando o estado inicial está completamente vazio (nenhum material E nenhuma impressora
@@ -1314,6 +1465,7 @@ function render(){
   else if (tab==='lista') m.innerHTML = viewListaPedidos();
   else if (tab==='github') m.innerHTML = viewGithub();
   else if (tab==='testes') m.innerHTML = viewTestes();
+  salvarRascunho();
   bindEvents();
 }
 const NAV_PRIMARY = [['novo','Novo','📝'],['lista','Orçamentos','📋'],['materiais','Materiais','🧵'],['impressoras','Impressoras','🖨️'],['config','Config.','⚙️']];
@@ -1836,6 +1988,7 @@ function viewGithub(){
   const g = github;
   return `<h1>Sincronização com o GitHub</h1>
     <p class="lead">Seus dados ficam salvos como um arquivo <code>${g.path||'data.json'}</code> dentro de um repositório <strong>privado</strong>, a cada alteração.</p>
+    <div class="tag-note info">Sincronização automática: ao abrir o site, ao voltar pra aba e a cada 2 minutos o app lê o GitHub e <strong>mescla item por item</strong> com o que há neste aparelho. O que você fez no celular e no computador se somam — nenhum aparelho apaga o trabalho do outro. Sem internet, tudo fica guardado aqui e é enviado sozinho depois.</div>
     <div class="tag-note info">O token fica salvo só neste navegador (localStorage) — nunca é enviado para o repositório nem aparece no código da página.</div>
     <div class="tag-note">No plano gratuito do GitHub, Pages só publica repositórios <strong>públicos</strong>. Por isso o site (código) fica num repositório público e os dados ficam num repositório <strong>separado e privado</strong> — veja o passo a passo abaixo.</div>
     <div class="card"><h2>Repositório de dados (privado)</h2><div class="grid">
@@ -2045,6 +2198,8 @@ function bindEvents(){
   if (saveBtn) saveBtn.onclick = ()=>{
     formErrors = validatePedidoForSave(draft, state.config);
     if (formErrors.length){ render(); return; }
+    // Outro aparelho pode ter criado um orçamento com este número enquanto você preenchia.
+    if (!editingPedidoId && state.pedidos.some(p=>p.numero===draft.numero)) draft.numero = nextNumero();
     if (editingPedidoId){ const idx = state.pedidos.findIndex(p=>p.id===editingPedidoId); state.pedidos[idx] = { ...draft, id: editingPedidoId }; }
     else { state.pedidos.push({ ...draft, id: uid() }); }
     queueSync(); editingPedidoId = null; draft = null; formErrors = []; tab='lista'; render();
@@ -2077,23 +2232,18 @@ function bindEvents(){
   });
   const ghSave = document.getElementById('gh-save');
   if (ghSave) ghSave.onclick = async ()=>{
+    const antesCfg = `${github.owner}/${github.repo}/${github.branch}/${github.path}`;
     github.owner = document.getElementById('gh-owner').value.trim();
     github.repo = document.getElementById('gh-repo').value.trim();
     github.branch = document.getElementById('gh-branch').value.trim() || 'main';
     github.path = document.getElementById('gh-path').value.trim() || 'data.json';
     github.token = document.getElementById('gh-token').value.trim();
     saveSettings();
-    // Nunca sobrescreve o estado local aqui: só obtém o SHA remoto (se existir) e
-    // então grava o estado local atual. O estado local nunca é descartado.
-    setSync('busy','Conectando ao GitHub…');
-    try{
-      ghSha = await ghGetLatestSha();
-    } catch(e){
-      setSync('err', 'Falha ao conectar ao GitHub: ' + e.message);
-      render();
-      return;
-    }
-    await ghPush(false);
+    // Trocou de repositório/arquivo? A "base" antiga não vale mais — a próxima sincronização
+    // une o que há aqui com o que há lá, sem apagar nada de nenhum dos lados.
+    if (antesCfg !== `${github.owner}/${github.repo}/${github.branch}/${github.path}`) localStorage.removeItem(LS_BASE_KEY);
+    // Nunca sobrescreve às cegas: lê o GitHub, mescla com o que há neste aparelho e só então grava.
+    await sincronizar();
     render();
   };
   const ghTest = document.getElementById('gh-test');
