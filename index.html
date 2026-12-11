@@ -4,176 +4,160 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>028Labs — Calculadora de Precificação</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg: #f6f5f1;
-    --panel: #ffffff;
-    --input-bg: #ffffff;
-    --ink: #1c1b19;
-    --ink-soft: #5a564e;
-    --line: #e4e1d8;
-    --accent: #e8590c;
-    --accent-dark: #b8430a;
-    --accent-soft: #fdeee3;
-    --locked-bg: #f1f0ec;
-    --locked-text: #6b6860;
-    --ok: #2f7d4f;
-    --danger: #b3261e;
-    --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
-    --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --bg:#f1f1ee; --panel:#ffffff; --input-bg:#ffffff; --ink:#1c1b19; --ink-soft:#5f5b54; --line:#e2e0da;
+    --accent:#e8590c; --accent-dark:#b8430a; --accent-soft:#fdeee3;
+    --locked-bg:#f0efeb; --locked-text:#6b6860; --ok:#2f7d4f; --danger:#b3261e;
+    --rail:#1c1b19; --rail-ink:#c9c6bf; --rail-line:#33312c;
+    --display:'Bricolage Grotesque', system-ui, sans-serif;
+    --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    --rail-w:68px; --rail-open:240px;
   }
   :root[data-theme="dark"]{
-    --bg: #141311;
-    --panel: #1e1d1a;
-    --input-bg: #242320;
-    --ink: #f2f0ea;
-    --ink-soft: #a8a49b;
-    --line: #34322c;
-    --accent-soft: #3a2818;
-    --locked-bg: #26251f;
-    --locked-text: #8f8b82;
+    --bg:#141311; --panel:#1e1d1a; --input-bg:#242320; --ink:#f2f0ea; --ink-soft:#a8a49b; --line:#34322c;
+    --accent-soft:#3a2818; --locked-bg:#26251f; --locked-text:#8f8b82; --rail:#0f0e0d;
   }
   *{box-sizing:border-box;}
-  body{
-    margin:0; font-family:var(--sans); background:var(--bg); color:var(--ink);
-    -webkit-font-smoothing:antialiased; transition:background .15s, color .15s;
-  }
-  .side{position:relative;}
-  .theme-toggle{
-    position:absolute; top:16px; right:14px; z-index:5; all:unset; cursor:pointer;
-    width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center;
-    background:#2a2925; border:1px solid #3a3833; color:#f6f5f1; font-size:14px; transition:background .12s;
-  }
-  .theme-toggle:hover{background:#33312c;}
-  .shell{display:flex; min-height:100vh;}
-  .side{
-    width:220px; flex-shrink:0; background:#1c1b19; color:#f6f5f1;
-    padding:28px 0; display:flex; flex-direction:column;
-  }
-  .brand{padding:0 20px 24px; border-bottom:1px solid #33312c; margin-bottom:12px;}
-  .brand-logo{display:block; width:150px; max-width:100%; height:auto; margin:0 0 14px;}
-  .brand .sub{font-size:12px; color:#93908a; margin-top:4px;}
-  nav{display:flex; flex-direction:column; gap:2px; padding:0 10px;}
-  nav button{
-    all:unset; cursor:pointer; padding:11px 14px; border-radius:6px; font-size:14px;
-    color:#c9c6bf; transition:background .12s, color .12s;
-  }
-  nav button:hover{background:#2a2925; color:#fff;}
-  nav button.active{background:var(--accent); color:#fff; font-weight:600;}
-  .side-foot{margin-top:auto; padding:16px 20px 0; font-size:11px; border-top:1px solid #33312c;}
-  .sync-dot{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px;}
-  .sync-dot.ok{background:#3fb56e;}
-  .sync-dot.busy{background:#e8a83c; animation:pulse 1s infinite;}
-  .sync-dot.err{background:#e0574c;}
-  .sync-dot.off{background:#6b6860;}
+  body{margin:0; font-family:var(--sans); font-size:14.5px; line-height:1.5; background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased;}
+  button, input, select, textarea{font:inherit;}
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+
+  /* ---------- trilho lateral: só ícones; abre com os nomes ao passar o mouse ---------- */
+  .rail{position:fixed; inset:0 auto 0 0; width:var(--rail-w); background:var(--rail); color:var(--rail-ink);
+    display:flex; flex-direction:column; z-index:60; overflow:hidden; transition:width .18s ease, box-shadow .18s ease;}
+  .rail-brand{height:72px; display:flex; align-items:center; padding:0 14px; border-bottom:1px solid var(--rail-line); flex-shrink:0;}
+  .rail-mark{width:40px; height:40px; border-radius:10px; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center;
+    font-family:var(--display); font-weight:800; font-size:15px; flex-shrink:0;}
+  .brand-logo{width:128px; height:auto; margin-left:14px; flex-shrink:0; opacity:0; transition:opacity .12s;}
+  #nav{display:flex; flex-direction:column; gap:4px; padding:14px 12px;}
+  .nav-item{all:unset; cursor:pointer; display:flex; align-items:center; gap:14px; height:44px; padding:0 10px; border-radius:10px; color:var(--rail-ink); white-space:nowrap;}
+  .nav-item svg{width:22px; height:22px; flex-shrink:0; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round;}
+  .nav-item:hover{background:#2a2925; color:#fff;}
+  .nav-item.active{background:var(--accent); color:#fff;}
+  .nav-item:focus-visible{outline:2px solid #fff; outline-offset:-2px;}
+  .nav-label{opacity:0; transition:opacity .12s; font-size:14.5px; font-weight:600;}
+  .rail-foot{margin-top:auto; padding:12px; border-top:1px solid var(--rail-line); display:flex; flex-direction:column; gap:6px;}
+  .rail-sync{display:flex; align-items:flex-start; gap:12px; padding:6px 10px; font-size:12px; color:#93908a; min-height:32px;}
+  .rail-sync .txt{opacity:0; transition:opacity .12s; white-space:normal; width:170px;}
+  .sync-dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin:4px 6px 0 6px; flex-shrink:0;}
+  .sync-dot.ok{background:#3fb56e;} .sync-dot.busy{background:#e8a83c; animation:pulse 1s infinite;} .sync-dot.err{background:#e0574c;} .sync-dot.off{background:#6b6860;}
   @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
-  main{flex:1; padding:32px 40px; max-width:1180px;}
-  h1{font-size:24px; margin:0 0 4px;}
-  .lead{color:var(--ink-soft); font-size:14px; margin:0 0 28px;}
-  .card{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 24px; margin-bottom:20px;}
-  .card h2{font-size:15px; margin:0 0 4px; font-weight:700;}
-  .card summary::-webkit-details-marker{display:none;}
-  .card summary::marker{content:'';}
-  details.card[open] summary{border-bottom:1px solid var(--line); margin-bottom:0;}
-  .card .card-note{font-size:12.5px; color:var(--ink-soft); margin:0 0 18px;}
-  .grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px,1fr)); gap:14px;}
-  label{display:block; font-size:12px; color:var(--ink-soft); margin-bottom:5px; font-weight:600;}
-  input, select{
-    width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
-    font-family:var(--sans); font-size:13.5px; background:var(--input-bg); color:var(--ink);
+  @media (hover:hover) and (min-width:881px){
+    .rail:hover, .rail:focus-within{width:var(--rail-open); box-shadow:12px 0 40px rgba(0,0,0,.22);}
+    .rail:hover .nav-label, .rail:focus-within .nav-label, .rail:hover .brand-logo, .rail:focus-within .brand-logo,
+    .rail:hover .rail-sync .txt, .rail:focus-within .rail-sync .txt{opacity:1;}
   }
-  input:focus, select:focus{outline:2px solid var(--accent); outline-offset:1px; border-color:var(--accent);}
-  .field{margin-bottom:0;}
-  .field.locked input{background:var(--locked-bg); color:var(--locked-text); border-color:var(--line);}
+  .topbar, .scrim{display:none;}
+
+  main{margin-left:var(--rail-w); padding:36px 44px 60px; max-width:calc(1200px + var(--rail-w));}
+  h1{font-family:var(--display); font-weight:700; font-size:30px; line-height:1.15; letter-spacing:-.01em; margin:0 0 6px;}
+  .lead{color:var(--ink-soft); margin:0 0 24px; max-width:62ch;}
+
+  /* sub-abas dentro de Cadastros / Ajustes */
+  .segmented{display:inline-flex; gap:4px; padding:4px; background:var(--locked-bg); border-radius:12px; margin:0 0 22px; flex-wrap:wrap;}
+  .segmented button{all:unset; cursor:pointer; padding:7px 14px; border-radius:9px; font-size:13.5px; font-weight:600; color:var(--ink-soft);}
+  .segmented button.active{background:var(--panel); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.08);}
+  .segmented button:focus-visible{outline:2px solid var(--accent);}
+
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:22px 24px; margin-bottom:18px;}
+  .card h2{font-family:var(--display); font-size:18px; font-weight:700; margin:0 0 14px;}
+  .card-note{font-size:13px; color:var(--ink-soft); margin:0 0 16px;}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(210px,1fr)); gap:14px;}
+  label{display:block; font-size:12.5px; color:var(--ink-soft); margin-bottom:6px; font-weight:600;}
+  input, select, textarea{width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:9px; font-size:14.5px; background:var(--input-bg); color:var(--ink);}
+  input:focus, select:focus, textarea:focus{outline:2px solid var(--accent); outline-offset:0; border-color:var(--accent);}
+  input:disabled{background:var(--locked-bg); color:var(--locked-text);}
+  .field.locked input{background:var(--locked-bg); color:var(--locked-text);}
   .dhm-group{display:flex; gap:6px;}
-  .dhm-item{flex:1; display:flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:6px; padding:0 8px; background:var(--input-bg);}
-  .dhm-item input{border:none; padding:8px 0; width:100%; text-align:right;}
-  .dhm-item span{font-size:11px; color:var(--ink-soft); flex-shrink:0;}
-  .field.locked label{display:flex; align-items:center; gap:5px;}
-  .lock-tag{font-size:9px; background:var(--locked-bg); color:var(--locked-text); padding:1px 5px; border-radius:3px; font-weight:700; letter-spacing:.03em;}
-  table{width:100%; border-collapse:collapse; font-size:13px;}
-  th{text-align:left; font-size:11px; color:var(--ink-soft); padding:8px 10px; border-bottom:1px solid var(--line); font-weight:700;}
+  .dhm-item{flex:1; display:flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:9px; padding:0 8px; background:var(--input-bg);}
+  .dhm-item input{border:none; padding:9px 0; width:100%; text-align:right;}
+  .dhm-item input:focus{outline:none;}
+  .dhm-item:focus-within{outline:2px solid var(--accent); border-color:var(--accent);}
+  .dhm-item span{font-size:12px; color:var(--ink-soft); flex-shrink:0;}
+  .lock-tag{font-size:11px; background:var(--locked-bg); color:var(--locked-text); padding:1px 7px; border-radius:20px; font-weight:600; margin-left:4px;}
+
+  table{width:100%; border-collapse:collapse; font-size:14px;}
+  th{text-align:left; font-size:12px; color:var(--ink-soft); padding:8px 10px; border-bottom:1px solid var(--line); font-weight:600;}
   td{padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:middle;}
   tr:last-child td{border-bottom:none;}
-  .mono{font-family:var(--mono);}
-  .num{text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums;}
-  .btn{all:unset; cursor:pointer; padding:9px 16px; border-radius:6px; font-size:13.5px; font-weight:600; background:var(--accent); color:#fff; transition:background .12s;}
+  .mono{font-variant-numeric:tabular-nums;}
+  .num{text-align:right; font-variant-numeric:tabular-nums;}
+  .btn{all:unset; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 18px; border-radius:10px; font-size:14px; font-weight:700; background:var(--accent); color:#fff; transition:background .12s;}
   .btn:hover{background:var(--accent-dark);}
-  .btn.ghost{background:transparent; color:var(--ink); border:1px solid var(--line);}
-  .btn.ghost:hover{background:#f0efea;}
-  .btn.small{padding:5px 10px; font-size:12px;}
-  .btn.danger{background:transparent; color:var(--danger); border:1px solid #e6b3ae;}
+  .btn.ghost{background:transparent; color:var(--ink); box-shadow:inset 0 0 0 1px var(--line);}
+  .btn.ghost:hover{background:var(--locked-bg);}
+  .btn.small{padding:6px 11px; font-size:12.5px; border-radius:8px;}
+  .btn.danger{background:transparent; color:var(--danger); box-shadow:inset 0 0 0 1px #e6b3ae;}
   .btn.danger:hover{background:#fbeceb;}
-  .row-actions{display:flex; gap:6px;}
-  .toolbar{display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;}
-  .empty{padding:26px; text-align:center; color:var(--ink-soft); font-size:13.5px;}
-  .badge{display:inline-block; font-size:11px; padding:2px 8px; border-radius:20px; font-weight:700;}
-  .badge.orc{background:#eee7d8; color:#7a6a2c;}
-  .badge.apr{background:#e2ecfb; color:#2a5b9c;}
-  .badge.prod{background:#f4e3c7; color:#8a5a10;}
-  .badge.fin{background:#dcefe1; color:#256d3c;}
-  .badge.ent{background:#d8f0e3; color:#1c7a45;}
-  .badge.can{background:#f5dcda; color:#a33128;}
-  .result-strip{display:flex; flex-direction:column; border:1px solid var(--line); border-radius:10px; overflow:hidden;}
-  .result-cell{padding:16px 18px; border-bottom:1px solid var(--line);}
+  .btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
+  .row-actions{display:flex; gap:6px; flex-wrap:wrap;}
+  .toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;}
+  .empty{padding:26px; text-align:center; color:var(--ink-soft);}
+  .badge{display:inline-block; font-size:12px; padding:2px 9px; border-radius:20px; font-weight:600;}
+  .badge.orc{background:#eee7d8; color:#7a6a2c;} .badge.apr{background:#e2ecfb; color:#2a5b9c;} .badge.prod{background:#f4e3c7; color:#8a5a10;}
+  .badge.fin{background:#dcefe1; color:#256d3c;} .badge.ent{background:#d8f0e3; color:#1c7a45;} .badge.can{background:#f5dcda; color:#a33128;}
+
+  /* ---------- o preço: blocos com linhas de camada, como uma peça impressa ---------- */
+  .result-strip{display:flex; flex-direction:column; border-radius:14px; overflow:hidden; border:1px solid var(--line);}
+  .result-cell{padding:14px 18px; border-bottom:1px solid var(--line);}
   .result-cell:last-child{border-bottom:none;}
-  .result-cell .k{font-size:11px; color:var(--ink-soft); font-weight:700; margin-bottom:4px;}
-  .result-cell .v{font-family:var(--mono); font-size:19px; font-weight:700;}
-  .result-cell.hero{background:var(--accent); color:#fff;}
+  .result-cell .k{font-size:12.5px; color:var(--ink-soft); font-weight:600; margin-bottom:2px;}
+  .result-cell .v{font-family:var(--display); font-size:22px; font-weight:700; font-variant-numeric:tabular-nums;}
+  .result-cell.hero{color:#fff; padding:20px 18px 18px;
+    background:repeating-linear-gradient(180deg, rgba(255,255,255,.07) 0 2px, transparent 2px 5px), var(--accent);}
   .result-cell.hero .k{color:#ffe2ce;}
-  .breakdown{display:grid; grid-template-columns:1fr; gap:0; margin-top:14px; font-size:13px;}
-  .breakdown .line{display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed var(--line);}
+  .result-cell.hero .v{font-size:40px; font-weight:800; line-height:1.05; letter-spacing:-.02em;}
+  .result-cell.hero .v small{font-size:15px; font-weight:500; letter-spacing:0;}
+  .breakdown{margin-top:12px; font-size:13.5px;}
+  .breakdown .line{display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line);}
   .breakdown .line span:first-child{color:var(--ink-soft);}
-  .breakdown .line span:last-child{font-family:var(--mono);}
-  .two-col{display:grid; grid-template-columns:2fr 1fr; gap:20px; align-items:start;}
+  .breakdown .line span:last-child{font-variant-numeric:tabular-nums; text-align:right;}
+  .two-col{display:grid; grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr); gap:20px; align-items:start;}
   .result-panel{position:sticky; top:20px;}
-  @keyframes priceFlash{ 0%{ transform:scale(1.045); filter:brightness(1.3);} 100%{ transform:scale(1); filter:brightness(1);} }
-  .result-cell.hero .v{ animation: priceFlash .35s ease-out; }
-  details.subdetails{border:1px solid var(--line); border-radius:8px; margin-top:14px; background:var(--panel);}
-  details.subdetails summary{cursor:pointer; padding:12px 14px; font-weight:700; font-size:13.5px; list-style:none;}
+  .actions{display:flex; gap:8px; margin-top:16px; flex-wrap:wrap;}
+
+  details.subdetails{border:1px solid var(--line); border-radius:12px; margin-top:14px; background:var(--panel);}
+  details.subdetails summary{cursor:pointer; padding:13px 16px; font-weight:600; list-style:none; display:flex; align-items:center; gap:6px;}
+  details.subdetails summary::before{content:'+'; width:18px; color:var(--accent); font-weight:800;}
+  details.subdetails[open] summary::before{content:'−';}
   details.subdetails summary::-webkit-details-marker{display:none;}
-  details.subdetails summary::marker{content:'';}
   details.subdetails[open] summary{border-bottom:1px solid var(--line);}
-  details.subdetails > div{padding:14px;}
+  details.subdetails > div{padding:16px;}
   .add-item-row{display:flex; gap:8px; margin-bottom:14px; align-items:flex-end;}
   tr.row-selected td{background:var(--accent-soft);}
   .fornadas-lista{margin-top:10px;}
-  .passos-flow{display:flex; gap:6px; flex-wrap:wrap; margin:0 0 18px;}
-  .passo-badge{font-size:11px; padding:4px 11px; border-radius:20px; background:var(--locked-bg); color:var(--ink-soft); font-weight:600;}
-  .passo-badge.feito{background:var(--accent-soft); color:var(--accent-dark);}
-  .area-eyebrow{font-size:10px; font-weight:800; letter-spacing:.08em; color:var(--accent);}
-  .fornada-card{border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px; background:var(--panel);}
+  .fornada-card{border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:8px;}
   .fornada-card.fornada-parcial{border-color:var(--accent); border-style:dashed;}
-  .fornada-card-head{display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:700;}
-  .fornada-card-body{margin-top:6px; font-size:12.5px; color:var(--ink-soft);}
-  .badge-estimativa{font-size:9px; background:var(--accent-soft); color:var(--accent-dark); padding:1px 6px; border-radius:3px; font-weight:700; letter-spacing:.03em;}
-  .badge-confirmado{font-size:9px; background:#dcefe1; color:var(--ok); padding:1px 6px; border-radius:3px; font-weight:700; letter-spacing:.03em;}
-  .mobile-nav{display:none; position:fixed; left:0; right:0; bottom:0; background:#1c1b19; border-top:1px solid #33312c; z-index:55; padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));}
-  .mnav-btn{all:unset; cursor:pointer; flex:1; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 2px; color:#93908a; font-size:10px; border-radius:8px; text-align:center;}
-  .mnav-btn .mnav-ic{font-size:17px; line-height:1;}
-  .mnav-btn.active{color:#fff;}
-  .mobile-more-sheet{display:none; position:fixed; left:10px; right:10px; bottom:72px; background:#242320; border:1px solid #33312c; border-radius:10px; padding:6px; z-index:56; flex-direction:column; gap:2px; box-shadow:0 4px 18px rgba(0,0,0,.35);}
-  .mnav-sheet-btn{all:unset; cursor:pointer; padding:11px 12px; border-radius:6px; color:#c9c6bf; font-size:13.5px; display:flex; align-items:center; gap:8px;}
-  .mnav-sheet-btn.active{background:var(--accent); color:#fff; font-weight:600;}
-  .tag-note{background:var(--accent-soft); border:1px solid #f6c9a8; color:#8a4318; font-size:12.5px; padding:10px 14px; border-radius:8px; margin-bottom:18px;}
+  .fornada-card-head{display:flex; justify-content:space-between; align-items:center; font-weight:700;}
+  .fornada-card-body{margin-top:6px; font-size:13px; color:var(--ink-soft);}
+  .badge-estimativa{font-size:11px; background:var(--accent-soft); color:var(--accent-dark); padding:1px 7px; border-radius:20px; font-weight:600;}
+  .badge-confirmado{font-size:11px; background:#dcefe1; color:var(--ok); padding:1px 7px; border-radius:20px; font-weight:600;}
+  .tag-note{background:var(--accent-soft); border:1px solid #f6c9a8; color:#8a4318; font-size:13px; padding:10px 14px; border-radius:10px; margin-bottom:18px;}
   .tag-note.info{background:#eef3fb; border-color:#c3d6f0; color:#2a4d7c;}
   .tag-note.err{background:#fbecea; border-color:#eab7ae; color:#8a2f22;}
-  code{background:var(--locked-bg); padding:1px 6px; border-radius:4px; font-family:var(--mono); font-size:12px;}
-  ol.steps{padding-left:20px; font-size:13.5px; line-height:1.8;}
+  code{background:var(--locked-bg); padding:1px 6px; border-radius:4px; font-family:var(--mono); font-size:12.5px;}
+  ol.steps{padding-left:20px; line-height:1.8;}
+  .bottom-bar{display:none;}
+
   #pdf-print-area{display:none;}
   .pdf-doc{font-family:var(--sans); color:#1c1b19; padding:40px; max-width:700px; margin:0 auto; background:#fff;}
   .pdf-head{display:flex; justify-content:space-between; align-items:baseline; border-bottom:3px solid #e8590c; padding-bottom:14px; margin-bottom:24px;}
-  .pdf-brand{font-size:22px; font-weight:800; color:#e8590c; letter-spacing:.02em;}
+  .pdf-brand{font-family:var(--display); font-size:24px; font-weight:800; color:#e8590c;}
   .pdf-doc-title{font-size:14px; color:#5a564e;}
-  .pdf-meta{display:flex; gap:24px; font-size:13px; color:#5a564e; margin-bottom:28px;}
+  .pdf-meta{display:flex; gap:24px; font-size:13px; color:#5a564e; margin-bottom:28px; flex-wrap:wrap;}
   .pdf-item{border:1px solid #e4e1d8; border-radius:10px; padding:20px 22px; margin-bottom:28px;}
-  .pdf-item-nome{font-size:19px; font-weight:700; margin-bottom:14px;}
+  .pdf-item-nome{font-family:var(--display); font-size:20px; font-weight:700; margin-bottom:14px;}
   .pdf-item-linha{display:flex; justify-content:space-between; padding:7px 0; border-bottom:1px dashed #e4e1d8; font-size:14px;}
   .pdf-item-linha:last-child{border-bottom:none;}
   .pdf-item-linha span:first-child{color:#5a564e;}
   .pdf-valor{background:#e8590c; color:#fff; border-radius:10px; padding:22px; text-align:center; margin-bottom:24px;}
-  .pdf-valor-k{font-size:12px; letter-spacing:.06em; opacity:.85; margin-bottom:4px;}
-  .pdf-valor-v{font-size:32px; font-weight:800; font-family:var(--mono);}
+  .pdf-valor-k{font-size:13px; opacity:.85; margin-bottom:4px;}
+  .pdf-valor-v{font-family:var(--display); font-size:34px; font-weight:800;}
   .pdf-valor-unit{font-size:12px; opacity:.85; margin-top:4px;}
   .pdf-foot{font-size:11px; color:#93908a; text-align:center;}
   @media print{
@@ -181,29 +165,56 @@
     body *{visibility:hidden;}
     #pdf-print-area, #pdf-print-area *{visibility:visible;}
     #pdf-print-area{display:block; position:absolute; left:0; top:0; width:100%;}
-    .theme-toggle, .mobile-nav, .mobile-more-sheet{display:none !important;}
+    .rail, .topbar, .bottom-bar, .scrim{display:none !important;}
   }
+
+  /* ---------- celular: menu que desliza pelo botão ☰, tabelas viram cartões ---------- */
   @media (max-width:880px){
-    .shell{flex-direction:column;}
-    .side{display:none;}
-    main{padding:16px; padding-bottom:92px;}
+    .topbar{display:flex; position:sticky; top:0; z-index:50; height:56px; align-items:center; gap:12px; padding:0 12px;
+      background:var(--rail); color:#fff;}
+    .menu-btn{all:unset; cursor:pointer; width:40px; height:40px; display:flex; align-items:center; justify-content:center; border-radius:10px;}
+    .menu-btn svg{width:24px; height:24px; stroke:#fff; fill:none; stroke-width:2; stroke-linecap:round;}
+    .topbar-title{font-family:var(--display); font-weight:700; font-size:17px; flex:1;}
+    .rail{width:min(280px,84vw); transform:translateX(-100%); transition:transform .22s ease;}
+    .rail .nav-label, .rail .brand-logo, .rail .rail-sync .txt{opacity:1;}
+    body.menu-aberto .rail{transform:none; box-shadow:12px 0 40px rgba(0,0,0,.35);}
+    .scrim{display:block; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:55; opacity:0; pointer-events:none; transition:opacity .2s;}
+    body.menu-aberto .scrim{opacity:1; pointer-events:auto;}
+    main{margin-left:0; padding:18px 14px 110px;}
+    h1{font-size:24px;}
+    .card{padding:16px; border-radius:12px;}
     .two-col{grid-template-columns:1fr;}
-    .two-col .result-col{order:-1;}
     .result-panel{position:static;}
-    .mobile-nav{display:flex;}
-    .card > table{display:block; overflow-x:auto; -webkit-overflow-scrolling:touch;}
+    .grid{grid-template-columns:1fr 1fr;}
+    .add-item-row{flex-wrap:wrap;} .add-item-row .field{flex:1 1 100% !important;}
+    .add-item-row .btn{width:100%;}
+    /* tabelas → cartões (o rótulo de cada célula vem do cabeçalho da tabela) */
+    #main table, #main tbody, #main tr, #main td{display:block; width:100%;}
+    #main thead{display:none;}
+    #main tbody tr{border:1px solid var(--line); border-radius:12px; padding:6px 12px; margin-bottom:10px; background:var(--panel);}
+    #main td{border:none; padding:6px 0; display:flex; justify-content:space-between; align-items:center; gap:12px; text-align:right;}
+    #main td[data-label]::before{content:attr(data-label); font-family:var(--sans); color:var(--ink-soft); font-size:12.5px; font-weight:600; text-align:left; flex-shrink:0; max-width:50%;}
+    #main td input, #main td select{width:auto !important; max-width:60%; min-width:90px; flex:1;}
+    #main td.row-actions, #main td:not([data-label]){justify-content:flex-end;}
+    #main td[colspan]{display:block; text-align:left;}
+    .bottom-bar.on{display:flex; position:fixed; left:0; right:0; bottom:0; z-index:40; align-items:center; gap:12px;
+      padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px)); background:var(--panel); border-top:1px solid var(--line); box-shadow:0 -6px 24px rgba(0,0,0,.08);}
+    .bottom-bar .bb-preco{flex:1; line-height:1.2;}
+    .bottom-bar .bb-preco strong{font-family:var(--display); font-size:22px; font-weight:800; color:var(--accent-dark);}
+    .bottom-bar .bb-preco span{display:block; font-size:12px; color:var(--ink-soft);}
   }
-  @media (max-width:480px){
-    .add-item-row{flex-direction:column; align-items:stretch;}
-  }
+  @media (max-width:420px){ .grid{grid-template-columns:1fr;} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none !important; animation:none !important;} }
 </style>
 </head>
 <body>
-<div class="shell">
-  <aside class="side">
-    <button id="theme-toggle" class="theme-toggle" title="Alternar tema" aria-label="Alternar tema claro/escuro">🌙</button>
-    <div class="brand">
-      <svg class="brand-logo" version="1.0" xmlns="http://www.w3.org/2000/svg"
+<header class="topbar">
+  <button class="menu-btn" id="menu-btn" aria-label="Abrir menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <span class="topbar-title" id="topbar-title">028Labs</span>
+  <span class="sync-dot off" id="topbar-sync"></span>
+</header>
+<aside class="rail" id="rail" aria-label="Menu">
+  <div class="rail-brand"><div class="rail-mark">028</div><svg class="brand-logo" version="1.0" xmlns="http://www.w3.org/2000/svg"
  width="1254.000000pt" height="1254.000000pt" viewBox="0 0 1254.000000 1254.000000"
  preserveAspectRatio="xMidYMid meet">
 
@@ -264,16 +275,16 @@ c111 -2 142 0 142 10 0 8 -60 119 -133 248 -73 129 -211 375 -306 545 -192
 <path d="M2930 5659 l-224 -229 739 0 740 0 175 183 c97 100 195 203 219 230
 l44 47 -734 -1 -734 -2 -225 -228z"/>
 </g>
-</svg>
-      <div class="sub">Precificação 3D</div>
-    </div>
-    <nav id="nav"></nav>
-    <div class="side-foot" id="sync-status"></div>
-  </aside>
-  <main id="main"></main>
-</div>
-<nav id="mobile-nav" class="mobile-nav"></nav>
-<div id="mobile-more-sheet" class="mobile-more-sheet"></div>
+</svg></div>
+  <nav id="nav"></nav>
+  <div class="rail-foot">
+    <button class="nav-item" id="theme-toggle" title="Alternar tema"></button>
+    <div class="rail-sync" id="sync-status"></div>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<main id="main"></main>
+<div id="bottom-bar" class="bottom-bar"></div>
 <div id="pdf-print-area"></div>
 
 <script>
@@ -345,7 +356,6 @@ let syncState = 'off'; // off | busy | ok | err
 let syncMsg = '';
 let tab = 'novo';
 let theme = localStorage.getItem('028labs_theme') || 'light';
-let moreOpen = false;
 let compraSelecionada = ''; // '' = nada escolhido ainda, '__novo__' = filamento novo, ou o id de um material existente
 let compraDraft = null;     // { nome, marca, tipo, pesoRolo, precoRolo, fornecedor, data }
 let editingPedidoId = null;
@@ -676,12 +686,15 @@ function setSync(s,msg){ syncState=s; syncMsg=msg; renderSyncStatus(); }
 function renderSyncStatus(){
   const el = document.getElementById('sync-status');
   if (!el) return;
+  const dotTop = document.getElementById('topbar-sync');
   if (!githubConfigured()){
-    el.innerHTML = `<span class="sync-dot off"></span>Dados salvos só neste navegador`;
+    el.innerHTML = `<span class="sync-dot off"></span><span class="txt">Dados salvos só neste navegador</span>`;
+    if (dotTop){ dotTop.className = 'sync-dot off'; dotTop.title = 'Dados salvos só neste navegador'; }
     return;
   }
   const pend = isPending() && syncState!=='busy' ? ' <span style="color:#e8a83c">(alterações a enviar)</span>' : '';
-  el.innerHTML = `<span class="sync-dot ${syncState}"></span>${syncMsg}${pend}`;
+  el.innerHTML = `<span class="sync-dot ${syncState}"></span><span class="txt">${syncMsg}${pend}</span>`;
+  if (dotTop){ dotTop.className = 'sync-dot ' + syncState; dotTop.title = syncMsg; }
 }
 function queueSync(){
   setPending(true);
@@ -699,6 +712,7 @@ document.addEventListener('visibilitychange', ()=>{
 });
 window.addEventListener('focus', ()=>sincronizar());
 window.addEventListener('online', ()=>sincronizar());
+document.addEventListener('keydown', ev=>{ if (ev.key==='Escape') document.body.classList.remove('menu-aberto'); });
 // Duas abas abertas no mesmo navegador: quando uma salva, a outra se atualiza na hora.
 window.addEventListener('storage', ev=>{
   if (ev.key === LS_DATA_KEY && ev.newValue){
@@ -776,7 +790,9 @@ function uid(){ return Math.random().toString(36).slice(2,10); }
 function applyTheme(){
   document.documentElement.setAttribute('data-theme', theme);
   const btn = document.getElementById('theme-toggle');
-  if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+  if (btn) btn.innerHTML = (theme === 'dark'
+    ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span class="nav-label">Tema claro</span>'
+    : '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><span class="nav-label">Tema escuro</span>');
 }
 
 // ==================================================================
@@ -803,7 +819,7 @@ function faixasDoCanal(canal){
 function faixasDoCanalId(canalVendaId, canaisCat){ return faixasDoCanal((canaisCat||[]).find(c=>c.id===canalVendaId)); }
 function faixaParaPreco(faixas, precoItem){ let f = faixas[0]; faixas.forEach(x=>{ if (precoItem >= x.de - 1e-9) f = x; }); return f; }
 function maiorComissaoCanal(canal){ return faixasDoCanal(canal).reduce((m,f)=>Math.max(m,f.comissao),0); }
-function descreverFaixa(f){ return `${fmtP(f.comissao)}${f.taxaFixa>0?` + ${fmtR(f.taxaFixa)}/item`:''}`; }
+function descreverFaixa(f){ if (!(f.comissao>0) && !(f.taxaFixa>0)) return 'sem taxa'; return `${fmtP(f.comissao)}${f.taxaFixa>0?` + ${fmtR(f.taxaFixa)}/item`:''}`; }
 // Mantida por compatibilidade: comissão percentual da primeira faixa.
 function comissaoDoCanal(canalVendaId, canaisCat){ return faixasDoCanalId(canalVendaId, canaisCat)[0].comissao; }
 
@@ -1589,42 +1605,78 @@ function gerarPdfPedido(p){
 }
 
 // ---------- render ----------
+// Navegação: 4 áreas. Cadastros e Ajustes têm sub-abas dentro da própria página.
+const ICONES = {
+  novo:'<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M12 8v8M8 12h8"/></svg>',
+  lista:'<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
+  cadastros:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5v5.5M20.5 12H15"/></svg>',
+  ajustes:'<svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+};
+const GRUPOS = [
+  { id:'novo', label:'Novo orçamento', tabs:[['novo','Novo orçamento']] },
+  { id:'lista', label:'Orçamentos', tabs:[['lista','Orçamentos']] },
+  { id:'cadastros', label:'Cadastros', tabs:[['materiais','Filamentos'],['impressoras','Impressoras'],['extras','Embalagens e adicionais'],['canais','Canais de venda']] },
+  { id:'ajustes', label:'Ajustes', tabs:[['config','Custos e margens'],['github','Sincronização'],['testes','Testes do cálculo']] },
+];
+const ultimaSubAba = {};
+function grupoDaAba(t){ return GRUPOS.find(g=>g.tabs.some(([id])=>id===t)) || GRUPOS[0]; }
+function irPara(t){
+  tab = t; ultimaSubAba[grupoDaAba(t).id] = t;
+  if (tab==='novo' && !editingPedidoId) draft = null;
+  formErrors = [];
+  document.body.classList.remove('menu-aberto');
+  render(); window.scrollTo(0,0);
+}
+function subAbas(){
+  const g = grupoDaAba(tab);
+  if (g.tabs.length < 2) return '';
+  return `<div class="segmented" role="tablist">${g.tabs.map(([id,label])=>`<button role="tab" data-subtab="${id}" class="${tab===id?'active':''}" aria-selected="${tab===id}">${label}</button>`).join('')}</div>`;
+}
+// No celular as tabelas viram cartões; cada célula recebe o nome da coluna como rótulo.
+function rotularTabelas(){
+  document.querySelectorAll('#main table').forEach(t=>{
+    const ths = [...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+    t.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{ if (ths[i] && !td.hasAttribute('colspan')) td.setAttribute('data-label', ths[i]); }));
+  });
+}
+// Barra fixa no rodapé (só aparece no celular) com o preço por peça e o botão Salvar.
+function renderBottomBar(){
+  const bar = document.getElementById('bottom-bar');
+  if (!bar) return;
+  if (tab !== 'novo' || !draft){ bar.className = 'bottom-bar'; bar.innerHTML=''; return; }
+  const r = calcPedido(draft);
+  bar.className = 'bottom-bar on';
+  bar.innerHTML = r.percentuaisValidos
+    ? `<div class="bb-preco"><strong>${fmtR(r.precoUnitario)}</strong> <span>por peça · total ${fmtR(r.descontoComercial>0 ? r.final.preco : r.recomendado.preco)}</span></div>
+       <button class="btn" id="bb-save">${editingPedidoId?'Salvar alterações':'Salvar'}</button>`
+    : `<div class="bb-preco"><span>Ajuste impostos, operação, comissão e margem: somam 100% ou mais.</span></div>`;
+}
 function render(){
   renderNav(); renderSyncStatus();
   const m = document.getElementById('main');
-  if (tab==='config') m.innerHTML = viewConfig();
-  else if (tab==='canais') m.innerHTML = viewCanais();
-  else if (tab==='materiais') m.innerHTML = viewMateriais();
-  else if (tab==='impressoras') m.innerHTML = viewImpressoras();
-  else if (tab==='extras') m.innerHTML = viewExtras();
-  else if (tab==='novo') m.innerHTML = viewNovoPedido();
-  else if (tab==='lista') m.innerHTML = viewListaPedidos();
-  else if (tab==='github') m.innerHTML = viewGithub();
-  else if (tab==='testes') m.innerHTML = viewTestes();
+  let html = '';
+  if (tab==='config') html = viewConfig();
+  else if (tab==='canais') html = viewCanais();
+  else if (tab==='materiais') html = viewMateriais();
+  else if (tab==='impressoras') html = viewImpressoras();
+  else if (tab==='extras') html = viewExtras();
+  else if (tab==='novo') html = viewNovoPedido();
+  else if (tab==='lista') html = viewListaPedidos();
+  else if (tab==='github') html = viewGithub();
+  else if (tab==='testes') html = viewTestes();
+  m.innerHTML = subAbas() + html;
+  const titulo = document.getElementById('topbar-title');
+  if (titulo) titulo.textContent = grupoDaAba(tab).label;
+  rotularTabelas();
+  renderBottomBar();
   salvarRascunho();
   bindEvents();
 }
-const NAV_PRIMARY = [['novo','Novo','📝'],['lista','Orçamentos','📋'],['materiais','Materiais','🧵'],['impressoras','Impressoras','🖨️'],['config','Config.','⚙️']];
-const NAV_SECONDARY = [['canais','Canais de Venda','🏷️'],['extras','Embalagens/Adicionais','📦'],['testes','Testes','✅'],['github','Sincronização','🔗']];
 function renderNav(){
-  const allItems = [...NAV_PRIMARY.map(([id,label,ic])=>[id,label]), ...NAV_SECONDARY.map(([id,label,ic])=>[id,label])];
-  document.getElementById('nav').innerHTML = allItems.map(([id,label]) =>
-    `<button data-tab="${id}" class="${tab===id?'active':''}">${label}</button>`).join('');
-
-  const bar = document.getElementById('mobile-nav');
-  if (bar){
-    const secActive = NAV_SECONDARY.some(([id])=>id===tab);
-    bar.innerHTML = NAV_PRIMARY.map(([id,label,icon]) =>
-      `<button data-tab="${id}" class="mnav-btn ${tab===id?'active':''}"><span class="mnav-ic">${icon}</span><span class="mnav-lb">${label}</span></button>`).join('')
-      + `<button id="mnav-more" class="mnav-btn ${moreOpen||secActive?'active':''}"><span class="mnav-ic">•••</span><span class="mnav-lb">Mais</span></button>`
-      + `<button id="theme-toggle-mobile" class="mnav-btn" title="Alternar tema"><span class="mnav-ic">${theme==='dark'?'☀️':'🌙'}</span><span class="mnav-lb">Tema</span></button>`;
-  }
-  const sheet = document.getElementById('mobile-more-sheet');
-  if (sheet){
-    sheet.style.display = moreOpen ? 'flex' : 'none';
-    sheet.innerHTML = NAV_SECONDARY.map(([id,label,icon]) =>
-      `<button data-tab="${id}" class="mnav-sheet-btn ${tab===id?'active':''}">${icon} ${label}</button>`).join('');
-  }
+  const g = grupoDaAba(tab);
+  document.getElementById('nav').innerHTML = GRUPOS.map(gr =>
+    `<button class="nav-item ${gr.id===g.id?'active':''}" data-grupo="${gr.id}" title="${gr.label}" ${gr.id===g.id?'aria-current="page"':''}>${ICONES[gr.id]}<span class="nav-label">${gr.label}</span></button>`).join('');
+  applyTheme();
 }
 function fieldNum(key, val, label, step='0.01'){
   return `<div class="field"><label>${label}</label><input type="number" min="0" step="${step}" data-cfg="${key}" value="${val}"></div>`;
@@ -1670,9 +1722,8 @@ function viewConfig(){
   const c = state.config;
   const maiorComissao = state.canais.reduce((mx,ch)=>Math.max(mx, maiorComissaoCanal(ch)), 0);
   const soma = (c.percImpostos||0)+(c.percOperacional||0)+maiorComissao+(c.percMargem||0);
-  return `<h1>Configurações</h1><p class="lead">Esses valores alimentam todos os cálculos automaticamente.</p>
+  return `<h1>Custos e margens</h1><p class="lead">Valem para todos os orçamentos. Percentuais em decimal: 0,07 = 7%.</p>
     ${soma>=1 ? `<div class="tag-note err">⚠️ Impostos + operação + a maior comissão de canal + margem somam ${fmtP(soma)} — nenhum preço poderá ser calculado enquanto isso não for corrigido.</div>` : ''}
-    <div class="card"><p class="card-note" style="margin:0;"><strong>Valores iniciais de referência:</strong> configurados para uma operação pequena de impressão 3D com Bambu Lab A1 no Espírito Santo. "Custos indiretos/hora" já vem calibrado com um overhead real de home office (internet ÷ horas produtivas/mês) — os demais valores (energia, mão de obra, impostos, preços dos materiais) ainda são só ponto de partida, ajuste conforme sua realidade.</p></div>
     <div class="card"><h2>Energia e máquina (padrão)</h2>
       <p class="card-note">Usado quando um pedido não tem impressora selecionada. "Potência" aqui é consumo médio estimado, não a potência nominal da fonte.</p>
       <div class="grid">
@@ -1719,8 +1770,8 @@ function viewCanais(){
       <div style="margin-top:10px;"><button class="btn ghost small" data-add-faixa="${ch.id}">+ Faixa de preço</button></div>
     </div>`;
   }).join('');
-  return `<h1>Canais de Venda</h1><p class="lead">Cada canal tem a comissão (%) e a taxa fixa por item. Se a taxa muda conforme o preço da peça (como na Shopee), cadastre uma faixa para cada preço — o app escolhe a faixa certa sozinho ao calcular o preço.</p>
-    <div class="toolbar"><span></span><button class="btn" id="add-canal">+ Adicionar canal</button></div>
+  return `<h1>Canais de venda</h1><p class="lead">Comissão e taxa fixa de cada lugar onde você vende. Quando a taxa muda com o preço da peça, como na Shopee, cada faixa vira uma linha e o app escolhe a certa.</p>
+    <div class="toolbar"><span></span><button class="btn" id="add-canal">Adicionar canal</button></div>
     ${blocos || `<div class="card"><div class="empty">Nenhum canal cadastrado ainda.</div></div>`}
     <div class="card"><p class="card-note" style="margin:0;">Exemplo: 0,20 = 20%. "Preço do item a partir de" é o preço de <strong>cada peça</strong> (não do pedido inteiro). Valores de referência (dez/2026): <strong>Shopee</strong> até R$79,99: 20% + R$4,50 · R$80–99,99: 14% + R$16 · R$100–199,99: 14% + R$20 · a partir de R$200: 14% + R$26 (conta CPF acima de 450 pedidos em 90 dias: +R$3 por item). <strong>Mercado Livre</strong>: Clássico 10–14%, Premium 15–19% conforme a categoria, mais um custo por unidade abaixo de R$79 que varia com o peso (R$6,50 é uma referência; o frete é à parte). Confira sempre na sua conta antes de confiar no número.</p></div>`;
 }
@@ -1747,7 +1798,7 @@ function viewMateriais(){
       <td class="row-actions"><button class="btn ghost small" data-editar-mat="${m.id}">Editar</button>
         <button class="btn danger small" data-del-mat="${m.id}">Remover</button></td></tr>`).join('');
 
-  return `<h1>Materiais</h1><p class="lead">Cadastre seus filamentos. O custo por grama é calculado sozinho.</p>
+  return `<h1>Filamentos</h1><p class="lead">O custo por grama é calculado a partir do preço e do peso do rolo.</p>
     <div class="card"><h2>${ehNovo ? 'Cadastrar filamento novo' : 'Editando filamento'}</h2>
       <p class="card-note">${ehNovo ? 'Escolha na lista abaixo pra editar um filamento existente, ou preencha os campos pra cadastrar um novo.' : 'Ajuste o que precisar — nome, marca, peso, preço, fornecedor, data. Mudar o preço ou fornecedor guarda o valor anterior no histórico automaticamente.'}</p>
       <div class="grid">
@@ -1788,7 +1839,7 @@ function viewImpressoras(){
       <td><input data-imp="horasMes" type="number" min="0" step="1" value="${i.horasMes}" style="width:70px" class="num"></td>
       <td class="num mono">${fmtR(c.total)}</td>
       <td><button class="btn danger small" data-del-imp="${i.id}">Remover</button></td></tr>${invalida?`<tr><td colspan="9" style="color:var(--danger); font-size:11.5px; padding:2px 10px 8px;">⚠️ Vida útil e horas/mês precisam ser maiores que zero para calcular o custo de máquina desta impressora.</td></tr>`:''}`;}).join('');
-  return `<h1>Impressoras</h1><p class="lead">Cadastre suas máquinas. O custo por hora (depreciação + manutenção) é calculado sozinho.</p>
+  return `<h1>Impressoras</h1><p class="lead">O custo por hora (desgaste e manutenção) é calculado a partir destes dados.</p>
     <div class="card"><div class="toolbar"><h2 style="margin:0">Impressoras cadastradas</h2>
         <button class="btn" id="add-imp">+ Adicionar impressora</button></div>
       <table><thead><tr><th>Nome</th><th>Modelo</th><th>Valor (R$)</th><th>Vida útil (h)</th><th>Potência média (W)</th><th>Manut./mês (R$)</th><th>h produtivas/mês</th><th>R$/h <span class="lock-tag">calc</span></th><th></th></tr></thead>
@@ -1803,7 +1854,7 @@ function viewExtras(){
           <option value="fixo" ${e.tipoCobranca==='fixo'?'selected':''}>Valor fixo (1x, não multiplica)</option>
         </select></td>
       <td><button class="btn danger small" data-del-ext="${e.id}">Remover</button></td></tr>`).join('');
-  return `<h1>Embalagens e Adicionais</h1><p class="lead">Caixas, sacos, plásticos, cartões, garantias, brindes — tudo que soma no preço final além do material e do trabalho. Cadastre aqui e escolha (com quantidade) em cada orçamento.</p>
+  return `<h1>Embalagens e adicionais</h1><p class="lead">Caixas, saquinhos, cartões, brindes. Escolha os itens e a quantidade em cada orçamento.</p>
     <div class="card"><div class="toolbar"><h2 style="margin:0">Itens cadastrados</h2>
         <button class="btn" id="add-ext">+ Adicionar item</button></div>
       <table><thead><tr><th>Nome</th><th>Valor (R$)</th><th>Cobrança</th><th></th></tr></thead>
@@ -1823,7 +1874,7 @@ function emptyPedido(){
 function nextNumero(){ return (state.pedidos.reduce((mx,p)=>Math.max(mx,p.numero||0),0) || 0) + 1; }
 
 function alertaAbaixoMinimo(b){
-  return b.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">⚠️ PREÇO ABAIXO DO MÍNIMO</div>` : '';
+  return b.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">Preço abaixo do mínimo: não cobre custos, impostos e taxas.</div>` : '';
 }
 
 function viewNovoPedido(){
@@ -1831,61 +1882,50 @@ function viewNovoPedido(){
   if (!Array.isArray(draft.materiaisItens)) draft.materiaisItens = [];
   const r = calcPedido(draft);
   const impOpts = state.impressoras.map(i=>`<option value="${i.id}" ${i.id===draft.impressoraId?'selected':''}>${i.nome}</option>`).join('');
-  const canalOpts = state.canais.map(ch=>`<option value="${ch.id}" ${ch.id===draft.canalVendaId?'selected':''}>${ch.nome} — ${faixasDoCanal(ch).length>1 ? 'comissão por faixa de preço' : 'comissão '+descreverFaixa(faixasDoCanal(ch)[0])}</option>`).join('');
+  const canalOpts = state.canais.map(ch=>`<option value="${ch.id}" ${ch.id===draft.canalVendaId?'selected':''}>${ch.nome} — ${faixasDoCanal(ch).length>1 ? 'taxa por faixa de preço' : descreverFaixa(faixasDoCanal(ch)[0])}</option>`).join('');
   const canalAtual = state.canais.find(ch=>ch.id===draft.canalVendaId);
   const noRes = !state.materiais.length || !state.impressoras.length;
   const precoInvalido = !r.percentuaisValidos;
   const warnings = pedidoWarnings(draft);
   const canalPadraoId = state.canais[0]?.id||'';
-  const detalhesPedidoAberto = !!draft.cliente || draft.status!=='Orçamento' || (draft.canalVendaId && draft.canalVendaId!==canalPadraoId) || draft.descontoComercial>0 || !!draft.observacoes;
+  const detalhesPedidoAberto = !!draft.cliente || draft.status!=='Orçamento' || draft.descontoComercial>0 || !!draft.observacoes || draft.maoObraValor>0;
   const extrasAberto = draft.extrasItens.length > 0;
 
-  const passos = [
-    { label:'① Cliente', feito: !!draft.cliente },
-    { label:'② Produto', feito: !!draft.produto },
-    { label:'③ Produção', feito: draft.materiaisItens.length>0 && draft.tempoImpressao>0 },
-    { label:'④ Adicionais', feito: draft.extrasItens.length>0 },
-    { label:'⑤ Preço', feito: !precoInvalido && r.custoTotal>0 },
-    { label:'⑥ Revisão', feito: false },
-  ];
-  const stepperHtml = `<div class="passos-flow">${passos.map(p=>`<span class="passo-badge ${p.feito?'feito':''}">${p.label}</span>`).join('')}</div>`;
-
-  return `<h1>${editingPedidoId?'Editar':'Novo'} orçamento</h1><p class="lead">Preencha os dados da peça — o custo e o preço são calculados na hora.</p>
-    ${stepperHtml}
-    ${noRes ? `<div class="tag-note">Cadastre ao menos 1 material e 1 impressora antes de gerar um orçamento.</div>` : ''}
-    ${formErrors.length ? `<div class="tag-note err">${formErrors.map(e=>'⚠️ '+e).join('<br>')}</div>` : ''}
-    ${(!formErrors.length && warnings.length) ? `<div class="tag-note">${warnings.map(w=>'⚠️ '+w).join('<br>')}</div>` : ''}
+  return `<h1>${editingPedidoId?`Orçamento nº ${draft.numero}`:'Novo orçamento'}</h1><p class="lead">O preço é recalculado a cada campo preenchido.</p>
+    ${noRes ? `<div class="tag-note">Cadastre pelo menos um filamento e uma impressora em Cadastros para começar.</div>` : ''}
+    ${formErrors.length ? `<div class="tag-note err">${formErrors.join('<br>')}</div>` : ''}
+    ${(!formErrors.length && warnings.length) ? `<div class="tag-note">${warnings.join('<br>')}</div>` : ''}
     <div class="two-col"><div class="form-col">
-        <div class="card"><div class="area-eyebrow">PEDIDO</div><h2 style="margin-top:2px;">Dados do pedido</h2><div class="grid">
-            <div class="field locked"><label>Nº orçamento <span class="lock-tag">auto</span></label><input value="${draft.numero}" disabled></div>
-            <div class="field"><label>Produto/Peça</label><input data-p="produto" value="${draft.produto}"></div>
-            <div class="field"><label>Quantidade</label><input type="number" min="0" step="1" data-p="quantidade" value="${draft.quantidade}"></div>
+        <div class="card"><h2>Pedido</h2><div class="grid">
+            <div class="field"><label>Produto</label><input data-p="produto" value="${draft.produto}" placeholder="ex: chaveiro personalizado"></div>
+            <div class="field"><label>Quantidade</label><input type="number" inputmode="numeric" min="0" step="1" data-p="quantidade" value="${draft.quantidade}"></div>
+            <div class="field"><label>Onde vai vender</label>${state.canais.length ? `<select data-p="canalVendaId">${canalOpts}</select>` : `<input value="Nenhum canal cadastrado" disabled>`}</div>
           </div>
-          <details class="subdetails" ${detalhesPedidoAberto?'open':''} style="margin-top:14px;">
-            <summary>Cliente, data, status e canal de venda <span class="lock-tag">opcional</span></summary>
+          ${state.canais.length ? `<p class="card-note" style="margin:10px 0 0;">Taxa do canal neste preço: <strong>${descreverFaixa(r.recomendado.faixa)}</strong>${faixasDoCanal(canalAtual).length>1 ? ` (faixa de peças a partir de ${fmtR(r.recomendado.faixa.de)})` : ''}.</p>` : ''}
+          <details class="subdetails" ${detalhesPedidoAberto?'open':''}>
+            <summary>Cliente, desconto e observações</summary>
             <div>
               <div class="grid">
                 <div class="field"><label>Cliente</label><input data-p="cliente" value="${draft.cliente}"></div>
                 <div class="field"><label>Data</label><input type="date" data-p="data" value="${draft.data}"></div>
                 <div class="field"><label>Status</label><select data-p="status">${STATUS.map(s=>`<option ${s===draft.status?'selected':''}>${s}</option>`).join('')}</select></div>
-                <div class="field"><label>Canal de venda</label>${state.canais.length ? `<select data-p="canalVendaId">${canalOpts}</select>` : `<input value="Nenhum canal cadastrado" disabled>`}</div>
-                <div class="field"><label>Desconto comercial (R$)</label><input type="number" min="0" step="0.01" data-p="descontoComercial" value="${draft.descontoComercial}"></div>
+                <div class="field"><label>Desconto (R$)</label><input type="number" inputmode="decimal" min="0" step="0.01" data-p="descontoComercial" value="${draft.descontoComercial}"></div>
+                <div class="field"><label>Mão de obra extra (R$)</label><input type="number" inputmode="decimal" min="0" step="0.01" data-p="maoObraValor" value="${draft.maoObraValor}"></div>
               </div>
-              <div class="field" style="margin-top:10px;"><label>Observações / condições (aparece no PDF)</label><textarea data-p="observacoes" rows="2" style="width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-family:var(--sans); font-size:13.5px; background:var(--input-bg); color:var(--ink);" placeholder="ex: pagamento 50% na aprovação, prazo de 7 dias úteis...">${draft.observacoes}</textarea></div>
-              <p class="card-note" style="margin-top:10px;">${state.canais.length ? `Comissão aplicada neste orçamento: <strong>${descreverFaixa(r.recomendado.faixa)}</strong> (${canalAtual?.nome||'nenhum canal'}${faixasDoCanal(canalAtual).length>1 ? `, faixa de itens a partir de ${fmtR(r.recomendado.faixa.de)}` : ''}). Cadastre ou ajuste canais em "Canais de Venda" no menu.` : 'Nenhum canal cadastrado ainda — vá em "Canais de Venda" no menu pra criar (ex.: Física, Shopee, Mercado Livre).'}${draft.descontoComercial>0 ? ` O desconto comercial sai do lucro: veja "Total com desconto" no resultado.` : ''}</p>
+              <div class="field" style="margin-top:12px;"><label>Observações (aparecem no PDF)</label><textarea data-p="observacoes" rows="2" placeholder="ex: pagamento 50% na aprovação, prazo de 7 dias úteis">${draft.observacoes}</textarea></div>
+              <p class="card-note" style="margin:10px 0 0;">A mão de obra do dia a dia já entra no preço como % (Ajustes → Custos e margens). Use "Mão de obra extra" só para pintura, montagem ou outro trabalho fora do comum. O desconto sai do seu lucro.</p>
             </div>
           </details>
         </div>
-        <div class="card"><div class="area-eyebrow">PRODUÇÃO</div><h2 style="margin-top:2px;">Material e impressão</h2>
+        <div class="card"><h2>Impressão</h2>
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:14px;">
             <input type="checkbox" data-p-bool="usaLote" ${draft.usaLote?'checked':''} style="width:auto;">
-            Produzo isso em fornadas/lotes (mais peças que cabem juntas numa impressão)
+            Imprimo em fornadas (várias peças juntas na mesma mesa)
           </label>
           <div class="grid">
             <div class="field"><label>Impressora</label><select data-p="impressoraId">${impOpts}</select></div>
             ${draft.usaLote ? `<div class="field"><label>Peças por fornada (capacidade)</label><input type="number" min="1" step="1" data-p="capacidadeFornada" value="${draft.capacidadeFornada}"></div>` : ''}
-            ${fieldDHM("tempoImpressao", draft.usaLote ? "Tempo de UMA fornada cheia" : "Tempo de impressão (do lote inteiro)")}
-            <div class="field"><label>Mão de obra extra (R$, opcional)</label><input type="number" min="0" step="0.01" data-p="maoObraValor" value="${draft.maoObraValor}"></div>
+            ${fieldDHM("tempoImpressao", draft.usaLote ? "Tempo de uma fornada cheia" : "Tempo de impressão (pedido inteiro)")}
           </div>
           ${draft.usaLote ? `
           <div class="field" style="max-width:420px; margin-top:12px;">
@@ -1950,18 +1990,16 @@ function viewNovoPedido(){
           <p class="card-note" style="margin-top:8px;">Peso/tempo digitados acima são de <strong>UMA fornada cheia</strong> (${draft.capacidadeFornada||'N'} peças) — a fornada parcial não escala necessariamente na mesma proporção (purga, brim, aquecimento); confirme com os valores reais do fatiador quando puder.</p>
           ` : ''}
           ${!draft.usaLote ? `
-          <p class="card-note" style="margin-top:10px;">${draft.quantidade>1
-            ? `Como a quantidade acima é <strong>${draft.quantidade}</strong>, esse tempo é o do <strong>lote inteiro</strong> — se você fatiar as ${draft.quantidade} peças juntas no Bambu Studio, use o tempo total que ele mostra pra chapa toda, sem dividir. A divisão por peça é automática, lá embaixo em "Preço unitário".`
-            : `Tempo total que a impressora leva pra produzir esse pedido. A mão de obra normal já entra como % do preço (Configurações → Operação e mão de obra); use "Mão de obra extra" só para trabalho fora do comum.`}</p>
+          ${draft.quantidade>1 ? `<p class="card-note" style="margin-top:10px;">Use o tempo e o peso que o Bambu Studio mostra para as ${draft.quantidade} peças juntas, sem dividir. O preço por peça é calculado sozinho.</p>` : ''}
           ` : ''}
 
-          <h2 style="margin-top:20px; font-size:14px;">Filamentos usados</h2>
-          <p class="card-note">Adicione cada filamento e o peso ${draft.usaLote ? `<strong>de UMA fornada cheia</strong> (o peso da chapa inteira com ${draft.capacidadeFornada||'N'} peças, do jeito que o Bambu Studio mostra)` : draft.quantidade>1 ? `<strong>total gasto pra produzir as ${draft.quantidade} peças deste pedido</strong> (o peso da chapa inteira que o Bambu Studio mostra, não de uma peça isolada)` : 'usado nesse pedido'} — se a peça usa mais de uma cor ou material, adicione quantos precisar.</p>
+          <h2 style="margin-top:22px;">Filamentos</h2>
+          <p class="card-note">Um por cor ou material, com o peso ${draft.usaLote ? 'de uma fornada cheia' : 'do pedido inteiro'}.</p>
           ${state.materiais.length ? `
           <div class="add-item-row">
             <div class="field" style="flex:2;"><label>Filamento</label><select id="add-matitem-select">${state.materiais.map(m=>`<option value="${m.id}">${m.nome}${m.marca?` (${m.marca})`:''} — ${fmtR(precoGrama(m))}/g</option>`).join('')}</select></div>
             <div class="field" style="flex:1;"><label>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do lote (g)'}</label><input id="add-matitem-peso" type="number" min="0" step="1" value="0"></div>
-            <button class="btn" id="add-matitem" style="height:37px;">+ Adicionar</button>
+            <button class="btn" id="add-matitem">Adicionar</button>
           </div>` : `<div class="tag-note" style="margin-bottom:0;">Nenhum filamento cadastrado — vá em "Materiais" no menu para criar.</div>`}
           ${draft.materiaisItens.length ? `<table><thead><tr><th>Filamento</th><th>R$/g</th><th>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do lote (g)'}</th><th>Custo</th><th></th></tr></thead><tbody>
             ${draft.materiaisItens.map(it=>{ const m = state.materiais.find(x=>x.id===it.materialId);
@@ -1974,14 +2012,13 @@ function viewNovoPedido(){
           <p class="card-note" style="margin-top:10px;"><strong>Peso total do pedido: ${r.pesoTotal.toFixed(0)}g</strong> · Custo de material total (antes de perdas): <strong>${fmtR(r.custoMaterial)}</strong>${draft.quantidade>1 ? ` <span style="color:var(--ink-soft);">(≈ ${fmtR(r.custoMaterial/draft.quantidade)} por peça)</span>` : ''}</p>` : ''}
         </div>
         <details class="subdetails" ${extrasAberto?'open':''}>
-          <summary>Embalagens e Adicionais ${extrasAberto ? `<span class="lock-tag">${draft.extrasItens.length} escolhido${draft.extrasItens.length===1?'':'s'}</span>` : '<span class="lock-tag">opcional</span>'}</summary>
+          <summary>Embalagens e adicionais ${extrasAberto ? `<span class="lock-tag">${draft.extrasItens.length}</span>` : ''}</summary>
           <div>
-          <p class="card-note">Caixas, sacos, cartões, garantias, brindes — escolha os itens usados neste orçamento e a quantidade de cada um.</p>
           ${state.extras.length ? `
           <div class="add-item-row">
             <div class="field" style="flex:2;"><label>Item</label><select id="add-ext-select">${state.extras.map(e=>`<option value="${e.id}">${e.nome} — ${fmtR(e.valor)}${e.tipoCobranca==='fixo'?' (fixo)':'/un.'}</option>`).join('')}</select></div>
             <div class="field" style="flex:1;"><label>Quantidade</label><input id="add-ext-qtd" type="number" min="1" step="1" value="1"></div>
-            <button class="btn" id="add-ext-item" style="height:37px;">+ Adicionar</button>
+            <button class="btn" id="add-ext-item">Adicionar</button>
           </div>` : `<div class="tag-note" style="margin-bottom:0;">Nenhum item cadastrado — vá em "Embalagens/Adicionais" no menu para criar.</div>`}
           ${draft.extrasItens.length ? `<table><thead><tr><th>Item</th><th>Valor</th><th>Qtd</th><th>Subtotal</th><th></th></tr></thead><tbody>
             ${draft.extrasItens.map(it=>{ const e = state.extras.find(x=>x.id===it.extraId);
@@ -1994,14 +2031,13 @@ function viewNovoPedido(){
           </div>
         </details>
         </div>
-      <div class="result-col"><div class="card result-panel"><h2>Resultado <span class="lock-tag">calculado</span></h2>
+      <div class="result-col"><div class="card result-panel"><h2>Preço</h2>
           ${precoInvalido ? `<div class="tag-note err">⚠️ Impostos + operação + comissão + margem somam 100% ou mais — nenhum preço pode ser calculado. Ajuste em Configurações ou em Canais de Venda.</div>
           <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
             <button class="btn ghost" id="cancel-pedido">Cancelar</button>
           </div>` : `
-          ${r.qtd>1 ? `<p class="card-note" style="margin-bottom:12px;">Os custos abaixo (material, energia, máquina etc.) são do <strong>lote inteiro</strong> — a divisão por peça só acontece no preço unitário, em destaque.</p>` : ''}
           ${r.producaoLote && r.producaoLote.usaLote ? `<div class="breakdown" style="margin-bottom:14px;">
-            <div class="line" style="font-weight:700;"><span>PRODUÇÃO</span><span>${draft.modoProducao==='compartilhado'?'compartilhada/rateio':'sob demanda'}</span></div>
+            <div class="line" style="font-weight:700;"><span>Produção</span><span>${draft.modoProducao==='compartilhado'?'fatia de fornada existente':'fornada própria'}</span></div>
             <div class="line"><span>Pedido (comercial)</span><span>${draft.quantidade} peça${draft.quantidade===1?'':'s'}</span></div>
             ${draft.modoProducao==='compartilhado' ? `
             <div class="line"><span>Participação total</span><span>${fmtP(r.producaoLote.participacaoTotal||0)}</span></div>
@@ -2016,8 +2052,8 @@ function viewNovoPedido(){
             <div class="line"><span>Tempo total</span><span>${fmtHoras(r.tempoImpressaoTotal)}</span></div>
           </div>` : ''}
           <div class="result-strip">
-            <div class="result-cell hero"><div class="k">PREÇO UNITÁRIO — o que cobrar por peça</div><div class="v">${fmtR(r.precoUnitario)} <span style="font-size:13px; font-weight:400;">/ peça</span></div></div>
-            <div class="result-cell"><div class="k">TOTAL DO PEDIDO (${r.qtd} peça${r.qtd===1?'':'s'})</div><div class="v">${fmtR(r.recomendado.preco)}</div></div>
+            <div class="result-cell hero"><div class="k">Cobrar por peça</div><div class="v">${fmtR(r.precoUnitario)}</div></div>
+            <div class="result-cell"><div class="k">Total do pedido · ${r.qtd} peça${r.qtd===1?'':'s'}</div><div class="v">${fmtR(r.recomendado.preco)}</div></div>
           </div>
           <div class="breakdown" style="margin-top:10px;">
             <div class="line"><span>Preço mínimo — sem margem</span><span>${fmtR(r.precoMinimo)}</span></div>
@@ -2025,15 +2061,15 @@ function viewNovoPedido(){
             ${r.descontoComercial>0 ? `
             <div class="line" style="font-weight:700;"><span>Total com desconto (−${fmtR(r.descontoComercial)})</span><span>${fmtR(r.final.preco)}</span></div>
             <div class="line"><span>Lucro / margem após o desconto</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
-            ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">⚠️ COM ESSE DESCONTO O PREÇO FICA ABAIXO DO MÍNIMO</div>` : ''}` : ''}
+            ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">Com esse desconto o preço fica abaixo do mínimo.</div>` : ''}` : ''}
           </div>
-          <div style="display:flex; gap:8px; margin-top:16px; flex-wrap:wrap;">
+          <div class="actions">
             <button class="btn" id="save-pedido">${editingPedidoId?'Salvar alterações':'Salvar orçamento'}</button>
             <button class="btn ghost" id="gerar-pdf">Gerar PDF</button>
             <button class="btn ghost" id="cancel-pedido">Cancelar</button>
           </div>
           <details class="subdetails" style="margin-top:16px;">
-            <summary>Ver composição do preço</summary>
+            <summary>Como o preço foi calculado</summary>
             <div>
           <div class="breakdown">
             <div class="line"><span>Material</span><span>${fmtR(r.custoMaterial)}</span></div>
@@ -2045,7 +2081,7 @@ function viewNovoPedido(){
             <div class="line"><span>Reserva para falhas/reimpressões</span><span>${fmtR(r.custoRisco)}</span></div>
             <div class="line"><span>Embalagens e adicionais</span><span>${fmtR(r.custoExtrasItens)}</span></div>
             <div class="line"><span>Custos indiretos rateados</span><span>${fmtR(r.custosIndiretos)}</span></div>
-            <div class="line" style="font-weight:700; border-bottom:1px solid var(--ink);"><span>CUSTO TOTAL</span><span>${fmtR(r.custoTotal)}</span></div>
+            <div class="line" style="font-weight:700; border-bottom:1px solid var(--ink);"><span>Custo total</span><span>${fmtR(r.custoTotal)}</span></div>
             <div class="line"><span>Preço mínimo — sem margem</span><span>${fmtR(r.precoMinimo)}</span></div>
             <div class="line"><span>Imposto</span><span>${fmtR(r.recomendado.impostoV)}</span></div>
             <div class="line"><span>Operação e mão de obra (${fmtP(state.config.percOperacional||0)} do preço)</span><span>${fmtR(r.recomendado.operacionalV)}</span></div>
@@ -2104,7 +2140,7 @@ function viewListaPedidos(){
     return (b.data||'').localeCompare(a.data||'') || b.numero-a.numero; // recentes (padrão)
   });
   const rows = lista.map(p=>{ const r = calcPedido(p);
-    return `<tr><td class="mono">#${p.numero}</td><td>${p.data}</td><td>${p.cliente}</td><td>${p.produto}</td>
+    return `<tr><td class="mono">#${p.numero}</td><td>${fmtData(p.data)}</td><td>${p.cliente}</td><td>${p.produto}</td>
       <td class="num">${p.quantidade}</td><td class="num mono">${fmtR(r.custoTotal)}</td>
       <td class="num mono">${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
       <td><span class="badge ${statusClass[p.status]||''}">${p.status}</span></td>
@@ -2112,7 +2148,7 @@ function viewListaPedidos(){
         <button class="btn ghost small" data-dup-pedido="${p.id}">Duplicar</button>
         <button class="btn ghost small" data-pdf-pedido="${p.id}">PDF</button>
         <button class="btn danger small" data-del-pedido="${p.id}">Excluir</button></td></tr>`; }).join('');
-  return `<h1>Orçamentos</h1><p class="lead">Todos os pedidos salvos, com custo e preço já calculados.</p>
+  return `<h1>Orçamentos</h1><p class="lead">Preço e lucro já consideram o desconto dado em cada pedido.</p>
     <div class="card"><div class="grid">
         <div class="field"><label>Buscar (cliente, produto ou nº)</label><input id="hist-busca" value="${histBusca}" placeholder="ex: Bruno, chaveiro, 12..."></div>
         <div class="field"><label>Status</label><select id="hist-status"><option value="">Todos</option>${STATUS.map(s=>`<option value="${s}" ${histStatusFiltro===s?'selected':''}>${s}</option>`).join('')}</select></div>
@@ -2131,13 +2167,13 @@ function viewTestes(){
   const allPass = results.every(r=>r.pass);
   const rows = results.map(r=>`<tr><td>${r.name}</td><td style="font-size:12px;color:var(--ink-soft)">${r.detail}</td>
     <td><span class="badge ${r.pass?'fin':'can'}">${r.pass?'PASSOU':'FALHOU'}</span></td></tr>`).join('');
-  return `<h1>Testes automáticos</h1><p class="lead">Verificações internas da lógica de precificação — rodam sempre que você abre esta aba.</p>
+  return `<h1>Testes do cálculo</h1><p class="lead">Conferem a fórmula de preço com exemplos de resultado conhecido. Rodam ao abrir esta aba.</p>
     <div class="tag-note ${allPass?'info':'err'}">${allPass ? '✅ Todos os testes passaram.' : '⚠️ Um ou mais testes falharam — revise a lógica antes de confiar nos preços.'}</div>
     <div class="card"><table><thead><tr><th>Teste</th><th>Detalhe</th><th>Resultado</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function viewGithub(){
   const g = github;
-  return `<h1>Sincronização com o GitHub</h1>
+  return `<h1>Sincronização</h1>
     <p class="lead">Seus dados ficam salvos como um arquivo <code>${g.path||'data.json'}</code> dentro de um repositório <strong>privado</strong>, a cada alteração.</p>
     <div class="tag-note info">Sincronização automática: ao abrir o site, ao voltar pra aba e a cada 2 minutos o app lê o GitHub e <strong>mescla item por item</strong> com o que há neste aparelho. O que você fez no celular e no computador se somam — nenhum aparelho apaga o trabalho do outro. Sem internet, tudo fica guardado aqui e é enviado sozinho depois.</div>
     <div class="tag-note info">O token fica salvo só neste navegador (localStorage) — nunca é enviado para o repositório nem aparece no código da página.</div>
@@ -2164,7 +2200,7 @@ function viewGithub(){
         <button class="btn ghost" id="gh-copy-link" style="flex-shrink:0;">Copiar link</button>
       </div>` : `<div class="tag-note" style="margin-bottom:0;">Preencha e salve o repositório acima primeiro para gerar o link.</div>`}
     </div>
-    <div class="card"><h2>Como publicar (2 repositórios, tudo grátis)</h2>
+    <details class="subdetails"><summary>Como publicar (2 repositórios, tudo grátis)</summary><div>
       <ol class="steps">
         <li><strong>Repositório 1 — público, só o site:</strong> crie um repositório (ex: <code>028labs-calculadora</code>), suba este <code>index.html</code> via "Add file → Upload files". Ele não vai conter nenhum dado seu, só o código do app.</li>
         <li>Vá em <code>Settings → Pages</code> desse repositório → "Deploy from a branch" → <code>main</code> → <code>/root</code>. Em 1-2 min você tem um link tipo <code>https://seu-usuario.github.io/028labs-calculadora/</code>.</li>
@@ -2174,26 +2210,21 @@ function viewGithub(){
       </ol>
       <p class="card-note">Resultado: o site é público, mas ninguém vê seus clientes/preços — o <code>data.json</code> só é lido com o seu token, dentro do repositório privado.</p>
       <p class="card-note">Alternativa, se preferir simplicidade a custo zero: pagar o GitHub Pro (~US$ 4/mês) permite publicar Pages a partir de um único repositório já privado, sem precisar separar em dois.</p>
-    </div>`;
+    </div></details>`;
 }
 
 // ---------- events ----------
 function bindEvents(){
-  document.querySelectorAll('#nav button').forEach(b=>{
-    b.onclick = ()=>{ tab=b.dataset.tab; if(tab==='novo' && !editingPedidoId) draft=null; formErrors=[]; render(); };
+  document.querySelectorAll('#nav [data-grupo]').forEach(b=>{
+    b.onclick = ()=>{ const g = GRUPOS.find(x=>x.id===b.dataset.grupo); irPara(ultimaSubAba[g.id] || g.tabs[0][0]); };
   });
+  document.querySelectorAll('[data-subtab]').forEach(b=>{ b.onclick = ()=>irPara(b.dataset.subtab); });
   const themeBtn = document.getElementById('theme-toggle');
-  if (themeBtn) themeBtn.onclick = ()=>{ theme = theme==='dark' ? 'light' : 'dark'; localStorage.setItem('028labs_theme', theme); applyTheme(); renderNav(); };
-  const themeBtnMobile = document.getElementById('theme-toggle-mobile');
-  if (themeBtnMobile) themeBtnMobile.onclick = ()=>{ theme = theme==='dark' ? 'light' : 'dark'; localStorage.setItem('028labs_theme', theme); applyTheme(); renderNav(); };
-  document.querySelectorAll('#mobile-nav [data-tab]').forEach(b=>{
-    b.onclick = ()=>{ tab=b.dataset.tab; moreOpen=false; if(tab==='novo' && !editingPedidoId) draft=null; formErrors=[]; render(); };
-  });
-  const moreBtn = document.getElementById('mnav-more');
-  if (moreBtn) moreBtn.onclick = ()=>{ moreOpen = !moreOpen; renderNav(); };
-  document.querySelectorAll('#mobile-more-sheet [data-tab]').forEach(b=>{
-    b.onclick = ()=>{ tab=b.dataset.tab; moreOpen=false; if(tab==='novo' && !editingPedidoId) draft=null; formErrors=[]; render(); };
-  });
+  if (themeBtn) themeBtn.onclick = ()=>{ theme = theme==='dark' ? 'light' : 'dark'; localStorage.setItem('028labs_theme', theme); applyTheme(); };
+  const menuBtn = document.getElementById('menu-btn');
+  if (menuBtn) menuBtn.onclick = ()=>document.body.classList.add('menu-aberto');
+  const scrim = document.getElementById('scrim');
+  if (scrim) scrim.onclick = ()=>document.body.classList.remove('menu-aberto');
   document.querySelectorAll('[data-cfg]').forEach(el=>{
     el.onchange = ()=>{ state.config[el.dataset.cfg] = parseFloat(el.value)||0; queueSync(); render(); };
   });
@@ -2384,6 +2415,8 @@ function bindEvents(){
     else { state.pedidos.push({ ...draft, id: uid() }); }
     queueSync(); editingPedidoId = null; draft = null; formErrors = []; tab='lista'; render();
   };
+  const bbSave = document.getElementById('bb-save');
+  if (bbSave && saveBtn) bbSave.onclick = ()=>saveBtn.onclick();
   const cancelBtn = document.getElementById('cancel-pedido');
   if (cancelBtn) cancelBtn.onclick = ()=>{ editingPedidoId=null; draft=null; formErrors=[]; tab='lista'; render(); };
   const gerarPdfBtn = document.getElementById('gerar-pdf');
