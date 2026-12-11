@@ -1642,27 +1642,17 @@ function nomesMateriaisPedido(p){
 // Texto pronto para colar no WhatsApp / Instagram (negrito com *asteriscos*, como o WhatsApp usa).
 function textoWhatsApp(p){
   const r = calcPedido(p);
-  const materiais = nomesMateriaisPedido(p);
   let validade = '';
   if (p.data){ const d = new Date(p.data+'T00:00:00'); d.setDate(d.getDate()+7); validade = d.toLocaleDateString('pt-BR'); }
-  const linhas = [
-    `*Orçamento 028Labs nº ${p.numero}*`,
-    p.cliente ? `Cliente: ${p.cliente}` : null,
-    '',
-    `*${p.produto || 'Peça sob encomenda'}*`,
-    `Quantidade: ${p.quantidade}`,
-    materiais.length ? `Cores/materiais: ${materiais.join(', ')}` : null,
-    (r.categoria==='ecommerce' && r.categorias.ecommerce.kit > 1)
-      ? `Valor por kit de ${r.categorias.ecommerce.kit}: ${fmtR(r.categorias.ecommerce.precoAnuncio)}`
-      : (p.quantidade > 1 ? `Valor por peça: ${fmtR(r.precoBase / p.quantidade)}` : null),
-    r.descontoComercial > 0 ? `Subtotal: ${fmtR(r.precoBase)}` : null,
-    r.descontoComercial > 0 ? `Desconto: -${fmtR(r.descontoComercial)}` : null,
-    `*Total: ${fmtR(r.final.preco)}*`,
-    '',
-    p.observacoes ? p.observacoes : null,
-    validade ? `Orçamento válido até ${validade}.` : null,
-  ];
-  return linhas.filter(l => l !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return [
+    `ORÇAMENTO 028Labs nº ${String(p.numero||0).padStart(2,'0')}`,
+    `Produto: ${p.produto || 'Peça personalizada sob encomenda'}`,
+    `Quantidade: ${p.quantidade||0} unidade(s)`,
+    `Valor total: ${fmtR(r.final.preco)}`,
+    validade ? `📅 Validade do orçamento: até ${validade}.` : null,
+    `Agradecemos o seu interesse em nossos produtos! Será um prazer fazer parte do seu pedido. 💙`,
+    `028Labs – Peças criativas, diferentes e surpreendentes!`,
+  ].filter(l => l !== null).join('\n');
 }
 async function copiarTexto(texto, botao){
   let ok = false;
