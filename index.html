@@ -426,6 +426,8 @@ function migratePedido(p){
     // como cliente frequente → mínima; canal com taxa → e-commerce; sem taxa → social.
     categoriaVenda: p.categoriaVenda || (p.clienteFrequente ? 'minima' : null),
     pecasPorAnuncio: p.pecasPorAnuncio ?? 1, // kit: quantas peças vão num anúncio do marketplace
+    freteCliente: p.freteCliente ?? 0,        // frete de envio cobrado do cliente (repasse; só nas vendas diretas)
+    precoTravado: p.precoTravado ?? null,     // { total, precoBase, categoria, data } — fixado ao aprovar
     status: p.status || 'Orçamento'
   };
 }
@@ -823,13 +825,30 @@ function codigoPedido(p){
   return out;
 }
 function esc(v){ return String(v ?? '').replace(/[&<>"']/g, c=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]); }
-// Preço de vitrine: sempre termina em ,90 e sempre arredonda PARA CIMA (nunca perde margem).
-// Ex.: 71,41 → 71,90 · 71,95 → 72,90 · 0,93 → 1,90
-function arredondar90(v){
-  if (!(v > 0)) return 0;
+// Preço de vitrine:
+//  - abaixo de R$ 30: termina em ,90             → 12,40 → 12,90 · 0,93 → 1,90
+//  - a partir de R$ 30: termina em 4,90 ou 9,90   → 71,41 → 74,90 · 31,00 → 34,90
+//  - se o preço passa só um pouquinho (até 2%) de um preço de vitrine, arredonda PARA BAIXO
+//    → 30,00 → 29,90 · 70,50 → 69,90 — mas nunca abaixo do piso de segurança (parâmetro `piso`).
+const VITRINE_LIMITE_49 = 30;   // a partir daqui: finais 4,90 / 9,90
+const VITRINE_TOLERANCIA = 0.02; // até 2% acima de um preço de vitrine → desce para ele
+const r2 = v => Math.round(v * 100) / 100;
+function vitrineAcima(v){
   const n = Math.floor(v + 1e-9);
-  const cand = n + 0.9;
-  return Math.round((cand + 1e-9 >= v ? cand : n + 1.9) * 100) / 100;
+  const x90 = r2((n + 0.9) + 1e-9 >= v ? n + 0.9 : n + 1.9);
+  if (x90 < VITRINE_LIMITE_49) return x90;
+  return r2(4.9 + 5 * Math.max(0, Math.ceil((v - 4.9) / 5 - 1e-9)));
+}
+function vitrineAbaixo(v){
+  if (v >= VITRINE_LIMITE_49) return r2(4.9 + 5 * Math.floor((v - 4.9) / 5 + 1e-9));
+  const n = Math.floor(v + 1e-9);
+  return r2(n + 0.9 <= v + 1e-9 ? n + 0.9 : n - 0.1);
+}
+function arredondar90(v, piso){
+  if (!(v > 0)) return 0;
+  const abaixo = vitrineAbaixo(v);
+  if (abaixo > 0 && v - abaixo <= v * VITRINE_TOLERANCIA + 1e-9 && abaixo + 1e-9 >= (piso || 0)) return abaixo;
+  return vitrineAcima(v);
 }
 function canalCobraTaxa(canal){ return !!canal && faixasDoCanal(canal).some(f=>f.comissao>0 || f.taxaFixa>0); }
 function faixasDoCanalId(canalVendaId, canaisCat){ return faixasDoCanal((canaisCat||[]).find(c=>c.id===canalVendaId)); }
@@ -1092,22 +1111,32 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   const fatorAtacado = atacadoAtivo ? 1 - cfg.descAtacado : 1;
   const socialUnitBruto = qtd > 0 ? pricingSocial.recomendado.preco * fatorAtacado / qtd : 0;
   // Todos os preços de vitrine terminam em ,90 — por peça nas vendas diretas, por anúncio no marketplace.
-  const precoAnuncio = anuncios > 0 ? arredondar90(pricingEcom.recomendado.preco / anuncios) : 0;
+  const pisoAnuncio = anuncios > 0 ? pricingEcom.precoMinimo / anuncios : 0;
+  const pisoPecaSocial = qtd > 0 ? pricingSocial.precoMinimo / qtd : 0;
+  const precoAnuncio = anuncios > 0 ? arredondar90(pricingEcom.recomendado.preco / anuncios, pisoAnuncio) : 0;
   const categorias = {
     ecommerce: { id:'ecommerce', pricing: pricingEcom, preco: precoAnuncio * anuncios, canal: canalEcom, kit, precoAnuncio },
-    social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto) * qtd },
-    minima:    { id:'minima',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto * (1 - (cfg.descMinima||0))) * qtd },
+    social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto, pisoPecaSocial) * qtd },
+    minima:    { id:'minima',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto * (1 - (cfg.descMinima||0)), pisoPecaSocial) * qtd },
   };
   Object.values(categorias).forEach(c=>{ c.b = c.pricing.breakdown(c.preco); c.unit = qtd>0 ? c.preco/qtd : 0; });
-  const categoria = categorias[p.categoriaVenda] ? p.categoriaVenda : (canalCobraTaxa(canalSel) ? 'ecommerce' : 'social');
+  const trava = (p.precoTravado && p.precoTravado.total > 0) ? p.precoTravado : null;
+  const categoria = trava && categorias[trava.categoria] ? trava.categoria
+    : (categorias[p.categoriaVenda] ? p.categoriaVenda : (canalCobraTaxa(canalSel) ? 'ecommerce' : 'social'));
   const cat = categorias[categoria];
   const pricing = cat.pricing;
   const precoUnitario = qtd > 0 ? pricing.recomendado.preco / qtd : 0;
   // Desconto comercial (R$) dado neste orçamento: sai do lucro real.
   const descontoComercial = Math.max(0, p.descontoComercial||0);
-  const precoBase = cat.preco;
-  const final = pricing.breakdown(Math.max(0, precoBase - descontoComercial));
+  // Preço travado (pedido aprovado): o valor combinado com o cliente não muda mais; o lucro mostrado
+  // continua usando os custos atuais, para você ver se o pedido ainda compensa.
+  const precoBase = trava ? (trava.precoBase || trava.total) : cat.preco;
+  const final = pricing.breakdown(trava ? trava.total : Math.max(0, precoBase - descontoComercial));
   const precoUnitarioFinal = qtd > 0 ? final.preco / qtd : 0;
+  const precoAtualSemTrava = Math.max(0, cat.preco - descontoComercial);
+  // Frete de envio: repasse ao cliente, só nas vendas diretas (no marketplace quem cobra é a plataforma).
+  const freteCliente = categoria === 'ecommerce' ? 0 : Math.max(0, p.freteCliente||0);
+  const totalCliente = final.preco + freteCliente;
 
   return {
     qtd, pesoTotal, tempoImpressaoTotal, producaoLote,
@@ -1117,6 +1146,7 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
     custoProdutivoAntesRisco, custoRisco, custoProdutivoAposRisco,
     custoExtrasItens, custosIndiretos,
     custoTotal, precoUnitario, precoUnitarioFinal, precoBase, descontoComercial, final, categorias, categoria, atacadoAtivo,
+    trava, precoAtualSemTrava, freteCliente, totalCliente,
     ...pricing
   };
 }
@@ -1590,9 +1620,10 @@ function runSelfTests(){
 
   // Teste 35 — arredondamento de vitrine: sempre ,90 e sempre para cima
   {
-    const casos = [[71.41,71.90],[71.90,71.90],[71.95,72.90],[0.93,1.90],[100,100.90],[9.05,9.90]];
-    const ok = casos.every(([v,esp]) => Math.abs(arredondar90(v) - esp) < 1e-9);
-    push('Teste 35 — Arredondamento ,90 para cima: 71,41→71,90 · 71,95→72,90 · 0,93→1,90 · 100→100,90',
+    const casos = [[0.93,1.90],[12.40,12.90],[13.00,12.90],[25.10,24.90],[28.10,27.90],[28.60,28.90],[30.00,29.90],[30.50,29.90],[31.00,34.90],[71.41,74.90],[70.50,69.90],[100,99.90],[119.90,119.90]];
+    const travado = Math.abs(arredondar90(30.00, 29.95) - 34.90) < 1e-9; // não desce abaixo do piso
+    const ok = travado && casos.every(([v,esp]) => Math.abs(arredondar90(v) - esp) < 1e-9);
+    push('Teste 35 — Vitrine: ,90 abaixo de R$30; 4,90/9,90 a partir de R$30; desce até 2% (30,00→29,90) sem furar o piso',
       ok, casos.map(([v])=>`${fmtR(v)}→${fmtR(arredondar90(v))}`).join(' · '));
   }
 
@@ -1625,12 +1656,57 @@ function runSelfTests(){
       !/[<>"']/.test(t) && t.includes('&quot;') && t.includes('&lt;'), t);
   }
 
+  // Teste 39 — preço travado: mudar o custo não altera o valor combinado
+  {
+    const cfg = { ...DEFAULT_CONFIG };
+    const mat = { pesoRolo:1000, precoRolo:100 };
+    const base = { quantidade:1, materialId:'m', peso:200, tempoImpressao:2, categoriaVenda:'social' };
+    const r0 = calcPedidoCore(pedidoTeste(base), cfg, mat, null);
+    const travado = pedidoTeste({ ...base, precoTravado:{ total:r0.final.preco, precoBase:r0.precoBase, categoria:'social', data:'2026-12-12' } });
+    const matCaro = { pesoRolo:1000, precoRolo:200 };
+    const r1 = calcPedidoCore(travado, cfg, matCaro, null);
+    push('Teste 39 — Preço travado: filamento dobra de preço e o total do pedido aprovado continua o mesmo (o lucro mostra o impacto)',
+      Math.abs(r1.final.preco - r0.final.preco) < 1e-9 && r1.final.lucro < r0.final.lucro && r1.precoAtualSemTrava > r0.final.preco,
+      `travado ${fmtR(r1.final.preco)} · com custo novo sairia ${fmtR(r1.precoAtualSemTrava)} · lucro ${fmtR(r0.final.lucro)} → ${fmtR(r1.final.lucro)}`);
+  }
+
+  // Teste 40 — frete de envio: soma no total do cliente, não no lucro; não vale no marketplace
+  {
+    const cfg = { ...DEFAULT_CONFIG };
+    const canaisCat = [{ id:'shopee', nome:'Shopee', faixas: FAIXAS_SHOPEE_2026 }];
+    const base = { quantidade:1, maoObraValor:30, canalVendaId:'shopee', freteCliente:18.5 };
+    const rS = calcPedidoCore(pedidoTeste({ ...base, categoriaVenda:'social' }), cfg, null, null, [], canaisCat);
+    const rS0 = calcPedidoCore(pedidoTeste({ ...base, categoriaVenda:'social', freteCliente:0 }), cfg, null, null, [], canaisCat);
+    const rE = calcPedidoCore(pedidoTeste({ ...base, categoriaVenda:'ecommerce' }), cfg, null, null, [], canaisCat);
+    push('Teste 40 — Frete de R$18,50: soma no total das vendas diretas, não muda o lucro e não entra no marketplace',
+      Math.abs(rS.totalCliente - (rS.final.preco + 18.5)) < 1e-9 && Math.abs(rS.final.lucro - rS0.final.lucro) < 1e-9 && rE.freteCliente === 0,
+      `redes sociais: ${fmtR(rS.final.preco)} + frete = ${fmtR(rS.totalCliente)} · marketplace: frete ${fmtR(rE.freteCliente)}`);
+  }
+
   return out;
 }
 
 
 const fmtR = n => (isFinite(n)?n:0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const fmtData = iso => iso ? new Date(iso+'T00:00:00').toLocaleDateString('pt-BR') : '';
+// ---------- filamentos: ordem alfabética, tipo × cor e última escolha lembrada ----------
+const LS_ULTIMO_FILAMENTO = '028labs_ultimo_filamento';
+let escolhaFilamento = (()=>{ try{ return JSON.parse(localStorage.getItem(LS_ULTIMO_FILAMENTO)) || {}; } catch(e){ return {}; } })();
+let pesoFilamentoDigitado = '';
+function lembrarFilamento(){ try{ localStorage.setItem(LS_ULTIMO_FILAMENTO, JSON.stringify(escolhaFilamento)); } catch(e){} }
+function tipoDe(m){ return (m.tipo||'').trim() || 'Outros'; }
+// "Filamento PLA Vermelho 1,75mm" (tipo PLA) → "Vermelho"
+function nomeCor(m){
+  let n = (m.nome||'').replace(/^\s*filamento\s+/i, '');
+  const t = (m.tipo||'').trim();
+  if (t){ const re = new RegExp('^' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b\\s*', 'i'); n = n.replace(re, ''); }
+  n = n.replace(/\s*1[,.]75\s*mm\b/i, '').replace(/\s{2,}/g, ' ').trim();
+  return n || m.nome || '';
+}
+const cmpBR = (a,b) => String(a||'').localeCompare(String(b||''), 'pt-BR', { sensitivity:'base', numeric:true });
+function materiaisOrdenados(){
+  return [...state.materiais].sort((a,b)=> cmpBR(tipoDe(a), tipoDe(b)) || cmpBR(nomeCor(a), nomeCor(b)) || cmpBR(a.marca, b.marca));
+}
 function opcaoMaterial(m){
   let label = `${esc(m.nome)}${m.marca?` (${esc(m.marca)})`:''} — ${fmtR(precoGrama(m))}/g`;
   if (m.fornecedor) label += ` · ${esc(m.fornecedor)}`;
@@ -1669,7 +1745,9 @@ function textoWhatsApp(p){
     '',
     `📦 *Produto:* ${p.produto || 'Peça personalizada sob encomenda'}`,
     `🔢 *Quantidade:* ${p.quantidade||0} unidade(s)`,
-    `💰 *Valor total:* ${fmtR(r.final.preco)}`,
+    r.freteCliente > 0 ? `🛍️ *Produtos:* ${fmtR(r.final.preco)}` : null,
+    r.freteCliente > 0 ? `🚚 *Frete:* ${fmtR(r.freteCliente)}` : null,
+    `💰 *Valor total:* ${fmtR(r.totalCliente)}`,
     '',
     validade ? `📅 Validade do orçamento: até ${validade}.` : null,
     validade ? '' : null,
@@ -1700,8 +1778,8 @@ function gerarPdfPedido(p){
   }
   const desconto = Math.max(0, p.descontoComercial||0);
   const subtotal = r.precoBase;
-  const total = r.final.preco;
-  const precoUnitFinal = p.quantidade>0 ? total/p.quantidade : 0;
+  const total = r.totalCliente;
+  const precoUnitFinal = p.quantidade>0 ? r.final.preco/p.quantidade : 0;
   const producaoLote = r.producaoLote;
   area.innerHTML = `
     <div class="pdf-doc">
@@ -1722,6 +1800,7 @@ function gerarPdfPedido(p){
         <div class="pdf-item-linha"><span>Valor unitário</span><span>${fmtR(precoUnitFinal)}</span></div>
         <div class="pdf-item-linha"><span>Subtotal</span><span>${fmtR(subtotal)}</span></div>
         ${desconto>0 ? `<div class="pdf-item-linha"><span>Desconto</span><span>-${fmtR(desconto)}</span></div>` : ''}
+        ${r.freteCliente>0 ? `<div class="pdf-item-linha"><span>Frete de envio</span><span>${fmtR(r.freteCliente)}</span></div>` : ''}
       </div>
       <div class="pdf-valor">
         <div class="pdf-valor-k">VALOR TOTAL</div>
@@ -1770,6 +1849,9 @@ function rotularTabelas(){
   });
 }
 // Barra fixa no rodapé (só aparece no celular) com o preço por peça e o botão Salvar.
+// A partir destes status o preço do orçamento fica travado: mudar preço de filamento, taxa ou margem
+// não altera mais o valor combinado com o cliente.
+const STATUS_TRAVA = ['Aprovado','Em produção','Finalizado','Entregue'];
 const NOME_CATEGORIA = { ecommerce:'Marketplace', social:'Redes sociais', minima:'Venda mínima' };
 function renderBottomBar(){
   const bar = document.getElementById('bottom-bar');
@@ -1778,7 +1860,7 @@ function renderBottomBar(){
   const r = calcPedido(draft);
   bar.className = 'bottom-bar on';
   bar.innerHTML = r.percentuaisValidos
-    ? `<div class="bb-preco"><strong>${fmtR(r.precoUnitarioFinal)}</strong> <span>${NOME_CATEGORIA[r.categoria]} · por peça · total ${fmtR(r.final.preco)}</span></div>
+    ? `<div class="bb-preco"><strong>${fmtR(r.precoUnitarioFinal)}</strong> <span>${r.trava ? '🔒 ' : ''}${NOME_CATEGORIA[r.categoria]} · por peça · total ${fmtR(r.totalCliente)}${r.freteCliente>0 ? ' c/ frete' : ''}</span></div>
        <button class="btn" id="bb-save">${editingPedidoId?'Salvar alterações':'Salvar'}</button>`
     : `<div class="bb-preco"><span>Ajuste impostos, operação, comissão e margem: somam 100% ou mais.</span></div>`;
 }
@@ -1884,7 +1966,7 @@ function viewConfig(){
         ${fieldNum('atacadoQtdMin', c.atacadoQtdMin, 'Atacado a partir de (peças)', '1')}
         ${fieldNum('descMinima', c.descMinima, 'Desconto da venda mínima (0–1, sobre redes sociais)')}
       </div>
-      <p class="card-note" style="margin-top:12px;">O atacado vale sozinho nas vendas diretas (redes sociais e venda mínima) quando o pedido chega à quantidade mínima. Todos os preços de vitrine terminam em ,90, sempre arredondados para cima.</p>
+      <p class="card-note" style="margin-top:12px;">O atacado vale sozinho nas vendas diretas (redes sociais e venda mínima) quando o pedido chega à quantidade mínima. Preços de vitrine: abaixo de R$ 30 terminam em ,90; a partir de R$ 30, em 4,90 ou 9,90. Se o preço passar só até 2% de um valor de vitrine, ele desce (R$ 30,00 → R$ 29,90), nunca abaixo do piso de segurança.</p>
       <div style="margin-top:6px;">${fieldCheckbox('impedirPrecoAbaixoMinimo', !!c.impedirPrecoAbaixoMinimo, 'Não deixar salvar orçamento com preço abaixo do piso de segurança')}</div>
     </div>`;
 }
@@ -1916,10 +1998,10 @@ function compraDraftPadrao(m){
 function viewMateriais(){
   if (compraDraft===null) compraDraft = compraDraftPadrao(null);
   const ehNovo = compraSelecionada==='' || compraSelecionada==='__novo__';
-  const matOptsCompra = state.materiais.map(m=>`<option value="${esc(m.id)}" ${m.id===compraSelecionada?'selected':''}>${opcaoMaterial(m)}</option>`).join('');
+  const matOptsCompra = materiaisOrdenados().map(m=>`<option value="${esc(m.id)}" ${m.id===compraSelecionada?'selected':''}>${opcaoMaterial(m)}</option>`).join('');
   const materialEmFoco = ehNovo ? null : state.materiais.find(m=>m.id===compraSelecionada);
 
-  const rows = state.materiais.map(m => `<tr data-id="${m.id}" class="${m.id===compraSelecionada?'row-selected':''}">
+  const rows = materiaisOrdenados().map(m => `<tr data-id="${m.id}" class="${m.id===compraSelecionada?'row-selected':''}">
       <td>${esc(m.nome)}</td>
       <td>${m.marca||''}</td>
       <td>${m.tipo||''}</td>
@@ -2017,13 +2099,21 @@ function viewNovoPedido(){
   const r = calcPedido(draft);
   const impOpts = state.impressoras.map(i=>`<option value="${esc(i.id)}" ${i.id===draft.impressoraId?'selected':''}>${esc(i.nome)}</option>`).join('');
   const canaisEcom = state.canais.filter(canalCobraTaxa);
+  const fil = (()=>{
+    const mats = materiaisOrdenados();
+    const tipos = [...new Set(mats.map(tipoDe))];
+    const tipo = tipos.includes(escolhaFilamento.tipo) ? escolhaFilamento.tipo : tipos[0];
+    const doTipo = mats.filter(m=>tipoDe(m)===tipo);
+    const sel = doTipo.find(m=>m.id===escolhaFilamento.id) || doTipo[0];
+    return { tipos, tipo, doTipo, sel };
+  })();
   const canalAtual = r.categorias.ecommerce.canal;
   const canalOpts = canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)} — ${faixasDoCanal(ch).length>1 ? 'taxa por faixa de preço' : descreverFaixa(faixasDoCanal(ch)[0])}</option>`).join('');
   const noRes = !state.materiais.length || !state.impressoras.length;
   const precoInvalido = !r.percentuaisValidos;
   const warnings = pedidoWarnings(draft);
   const canalPadraoId = state.canais[0]?.id||'';
-  const detalhesPedidoAberto = !!draft.cliente || draft.status!=='Orçamento' || draft.descontoComercial>0 || !!draft.observacoes || draft.maoObraValor>0;
+  const detalhesPedidoAberto = !!draft.cliente || draft.status!=='Orçamento' || draft.descontoComercial>0 || !!draft.observacoes || draft.maoObraValor>0 || draft.freteCliente>0;
   const extrasAberto = draft.extrasItens.length > 0;
 
   return `<h1>${editingPedidoId?`Orçamento nº ${codigoPedido(draft)}`:'Novo orçamento'}</h1><p class="lead">${editingPedidoId ? '' : `Código do orçamento: <strong>${codigoPedido(draft)}</strong> · `}O preço é recalculado a cada campo preenchido.</p>
@@ -2036,17 +2126,18 @@ function viewNovoPedido(){
             <div class="field"><label>Quantidade</label><input type="number" inputmode="numeric" min="0" step="1" data-p="quantidade" value="${esc(draft.quantidade)}"></div>
           </div>
           <details class="subdetails" ${detalhesPedidoAberto?'open':''}>
-            <summary>Cliente, desconto e observações</summary>
+            <summary>Cliente, status, frete, desconto e observações</summary>
             <div>
               <div class="grid">
                 <div class="field"><label>Cliente</label><input data-p="cliente" value="${esc(draft.cliente)}"></div>
                 <div class="field"><label>Data</label><input type="date" data-p="data" value="${esc(draft.data)}"></div>
                 <div class="field"><label>Status</label><select data-p="status">${STATUS.map(s=>`<option ${s===draft.status?'selected':''}>${s}</option>`).join('')}</select></div>
                 <div class="field"><label>Desconto (R$)</label><input type="number" inputmode="decimal" min="0" step="0.01" data-p="descontoComercial" value="${esc(draft.descontoComercial)}"></div>
+                <div class="field"><label>Frete de envio ao cliente (R$)</label><input type="number" inputmode="decimal" min="0" step="0.01" data-p="freteCliente" value="${esc(draft.freteCliente||0)}"></div>
                 <div class="field"><label>Mão de obra extra (R$)</label><input type="number" inputmode="decimal" min="0" step="0.01" data-p="maoObraValor" value="${esc(draft.maoObraValor)}"></div>
               </div>
               <div class="field" style="margin-top:12px;"><label>Observações (aparecem no PDF)</label><textarea data-p="observacoes" rows="2" placeholder="ex: pagamento 50% na aprovação, prazo de 7 dias úteis">${esc(draft.observacoes)}</textarea></div>
-              <p class="card-note" style="margin:10px 0 0;">A mão de obra do dia a dia já entra no preço como % (Ajustes → Custos e margens). Use "Mão de obra extra" só para pintura, montagem ou outro trabalho fora do comum. O desconto sai do seu lucro.</p>
+              <p class="card-note" style="margin:10px 0 0;">A mão de obra do dia a dia já entra no preço como % (Ajustes → Custos e margens). Use "Mão de obra extra" só para pintura, montagem ou outro trabalho fora do comum. O desconto sai do seu lucro. O frete de envio é só repasse (não entra no lucro) e vale nas vendas diretas; no marketplace quem cobra o frete é a plataforma. Ao salvar como Aprovado (ou depois), o preço fica travado.</p>
             </div>
           </details>
         </div>
@@ -2130,13 +2221,14 @@ function viewNovoPedido(){
           <p class="card-note">Um por cor ou material, com o peso ${draft.usaLote ? 'de uma fornada cheia' : 'do pedido inteiro'}.</p>
           ${state.materiais.length ? `
           <div class="add-item-row">
-            <div class="field" style="flex:2;"><label>Filamento</label><select id="add-matitem-select">${state.materiais.map(m=>`<option value="${esc(m.id)}">${esc(m.nome)}${m.marca?` (${esc(m.marca)})`:''} — ${fmtR(precoGrama(m))}/g</option>`).join('')}</select></div>
-            <div class="field" style="flex:1;"><label>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do lote (g)'}</label><input id="add-matitem-peso" type="number" min="0" step="1" value="0"></div>
+            <div class="field" style="flex:1;"><label>Tipo</label><select id="add-matitem-tipo">${fil.tipos.map(t=>`<option value="${esc(t)}" ${t===fil.tipo?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+            <div class="field" style="flex:2;"><label>Cor</label><select id="add-matitem-select">${fil.doTipo.map(m=>`<option value="${esc(m.id)}" ${m.id===fil.sel?.id?'selected':''}>${esc(nomeCor(m))}${m.marca?` · ${esc(m.marca)}`:''} — ${fmtR(precoGrama(m))}/g</option>`).join('')}</select></div>
+            <div class="field" style="flex:1;"><label>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do pedido (g)'}</label><input id="add-matitem-peso" type="number" inputmode="decimal" min="0" step="1" value="${esc(pesoFilamentoDigitado)}" placeholder="0"></div>
             <button class="btn" id="add-matitem">Adicionar</button>
           </div>` : `<div class="tag-note" style="margin-bottom:0;">Nenhum filamento cadastrado — vá em "Materiais" no menu para criar.</div>`}
           ${draft.materiaisItens.length ? `<table><thead><tr><th>Filamento</th><th>R$/g</th><th>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do lote (g)'}</th><th>Custo</th><th></th></tr></thead><tbody>
             ${draft.materiaisItens.map(it=>{ const m = state.materiais.find(x=>x.id===it.materialId);
-              const nome = m ? `${esc(m.nome)}${m.marca?` (${esc(m.marca)})`:''}` : '(removido do cadastro)';
+              const nome = m ? `${tipoDe(m)} ${nomeCor(m)}${m.marca?` (${m.marca})`:''}` : '(removido do cadastro)';
               const pg = m ? precoGrama(m) : 0;
               return `<tr><td>${esc(nome)}</td><td class="num mono">${fmtR(pg)}</td>
                 <td class="num"><input type="number" min="0" step="1" data-matitem-peso="${it.lineId}" value="${esc(it.peso)}" style="width:70px; text-align:right;"></td>
@@ -2198,15 +2290,19 @@ function viewNovoPedido(){
               return `<div class="cat cat-${id} ${ativo?'ativo':''}">
                 <div class="cat-topo">
                   <span class="cat-nome">${NOME_CATEGORIA[id]}</span>
-                  ${ativo ? `<span class="cat-chip">✓ No orçamento</span>` : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`}
+                  ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} No orçamento</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
                 <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
                 <div class="cat-sub">${sub}</div>
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
           </div>
+          ${r.trava ? `<div class="tag-note info" style="margin:12px 0 0;">🔒 <strong>Preço travado em ${fmtR(r.final.preco)}</strong> desde ${fmtData(r.trava.data)} (pedido ${esc(draft.status.toLowerCase())}). Mudanças em filamentos, taxas ou margens não alteram mais esse valor.${Math.abs(r.precoAtualSemTrava - r.final.preco) > 0.009 ? ` Com os custos de hoje sairia por ${fmtR(r.precoAtualSemTrava)}.` : ''}
+            <div style="margin-top:8px;"><button type="button" class="btn ghost small" id="destravar-preco">Destravar e recalcular</button></div></div>` : ''}
           <div class="breakdown" style="margin-top:10px;">
-            <div class="line" style="font-weight:700;"><span>Total do pedido · ${r.qtd} peça${r.qtd===1?'':'s'}</span><span>${fmtR(r.final.preco)}</span></div>
+            <div class="line" style="font-weight:700;"><span>${r.freteCliente>0 ? 'Produtos' : 'Total do pedido'} · ${r.qtd} peça${r.qtd===1?'':'s'}</span><span>${fmtR(r.final.preco)}</span></div>
+            ${r.freteCliente>0 ? `<div class="line"><span>Frete de envio (repasse ao cliente)</span><span>${fmtR(r.freteCliente)}</span></div>
+            <div class="line" style="font-weight:700;"><span>Total para o cliente</span><span>${fmtR(r.totalCliente)}</span></div>` : ''}
             <div class="line"><span>Lucro / margem líquida</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
             <div class="line"><span>Piso de segurança (margem ${fmtP(state.config.percMargemMinima||0)})</span><span>${fmtR(r.precoMinimo)}</span></div>
             ${r.descontoComercial>0 ? `<div class="line"><span>Desconto em R$ aplicado</span><span>−${fmtR(r.descontoComercial)}</span></div>` : ''}
@@ -2283,7 +2379,7 @@ function viewListaPedidos(){
   const rows = lista.map(p=>{ const r = calcPedido(p);
     return `<tr><td class="mono">${codigoPedido(p)}</td><td>${fmtData(p.data)}</td><td>${esc(p.cliente)}</td><td>${esc(p.produto)}</td>
       <td class="num">${p.quantidade}</td><td class="num mono">${fmtR(r.custoTotal)}</td>
-      <td class="num mono">${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
+      <td class="num mono">${r.trava ? '🔒 ' : ''}${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
       <td><span class="badge ${statusClass[p.status]||''}">${p.status}</span></td>
       <td class="row-actions"><button class="btn ghost small" data-edit-pedido="${p.id}">Editar</button>
         <button class="btn ghost small" data-dup-pedido="${p.id}">Duplicar</button>
@@ -2529,11 +2625,20 @@ function bindEvents(){
   document.querySelectorAll('[data-completar-fornada]').forEach(el=>{
     el.onclick = ()=>{ draft.completarFornada = el.dataset.completarFornada==='1'; render(); };
   });
+  const addMatTipo = document.getElementById('add-matitem-tipo');
+  if (addMatTipo) addMatTipo.onchange = ()=>{ escolhaFilamento = { tipo: addMatTipo.value, id: null }; lembrarFilamento(); render(); };
+  const addMatSel = document.getElementById('add-matitem-select');
+  if (addMatSel) addMatSel.onchange = ()=>{ escolhaFilamento = { tipo: addMatTipo ? addMatTipo.value : escolhaFilamento.tipo, id: addMatSel.value }; lembrarFilamento(); };
+  const addMatPeso = document.getElementById('add-matitem-peso');
+  if (addMatPeso) addMatPeso.oninput = ()=>{ pesoFilamentoDigitado = addMatPeso.value; };
   const addMatItem = document.getElementById('add-matitem');
   if (addMatItem) addMatItem.onclick = ()=>{
     const materialId = document.getElementById('add-matitem-select').value;
+    if (!materialId) return;
     const peso = Math.max(0, parseFloat(document.getElementById('add-matitem-peso').value)||0);
     draft.materiaisItens.push({ lineId:uid(), materialId, peso });
+    escolhaFilamento = { tipo: addMatTipo ? addMatTipo.value : escolhaFilamento.tipo, id: materialId }; lembrarFilamento();
+    pesoFilamentoDigitado = '';
     render();
   };
   document.querySelectorAll('[data-matitem-peso]').forEach(el=>{
@@ -2559,7 +2664,13 @@ function bindEvents(){
   });
   const saveBtn = document.getElementById('save-pedido');
   if (saveBtn) saveBtn.onclick = ()=>{
-    formErrors = validatePedidoForSave(draft, state.config);
+    if (draft.status === 'Orçamento') draft.precoTravado = null;
+    if (STATUS_TRAVA.includes(draft.status) && !draft.precoTravado){
+      const rt = calcPedido(draft);
+      draft.precoTravado = { total: rt.final.preco, precoBase: rt.precoBase, categoria: rt.categoria, data: new Date().toISOString().slice(0,10) };
+    }
+    formErrors = draft.precoTravado ? [] : validatePedidoForSave(draft, state.config);
+    if (draft.precoTravado && !(draft.quantidade > 0)) formErrors = ['Informe uma quantidade maior que zero.'];
     if (formErrors.length){ render(); return; }
     // Outro aparelho pode ter criado um orçamento com este número enquanto você preenchia.
     if (!editingPedidoId && state.pedidos.some(p=>p.numero===draft.numero)) draft.numero = nextNumero();
@@ -2567,6 +2678,8 @@ function bindEvents(){
     else { state.pedidos.push({ ...draft, id: draft.id || uid() }); }
     queueSync(); editingPedidoId = null; draft = null; formErrors = []; tab='lista'; render();
   };
+  const destravar = document.getElementById('destravar-preco');
+  if (destravar) destravar.onclick = ()=>{ draft.precoTravado = null; if (STATUS_TRAVA.includes(draft.status)) draft.status = 'Orçamento'; render(); };
   const bbSave = document.getElementById('bb-save');
   if (bbSave && saveBtn) bbSave.onclick = ()=>saveBtn.onclick();
   const cancelBtn = document.getElementById('cancel-pedido');
