@@ -147,6 +147,10 @@
   .cat-kit{display:inline-flex; align-items:center; gap:6px; margin:0; font-size:12.5px; font-weight:500; color:rgba(255,255,255,.9);}
   .cat-kit input{width:52px !important; min-width:0 !important; padding:4px 6px; border-radius:7px; border:1px solid rgba(255,255,255,.6); background:rgba(255,255,255,.16); color:#fff; text-align:center; font-weight:700; flex:none !important;}
   .cat-kit input:focus{outline:2px solid #fff; border-color:#fff;}
+  .acrescimo-mercado{display:grid; grid-template-columns:1fr 110px; align-items:center; gap:4px 12px; margin:12px 0 0; padding:10px 12px; border:1px dashed var(--line); border-radius:12px;}
+  .acrescimo-mercado label{margin:0; font-weight:600;}
+  .acrescimo-mercado input{width:100%; text-align:right;}
+  .acrescimo-mercado > small{grid-column:1 / -1; color:var(--ink-soft); font-size:12px;}
   .cat-alerta{margin-top:6px; font-size:12px; font-weight:700; background:rgba(0,0,0,.22); padding:3px 8px; border-radius:6px; display:inline-block;}
   @media (max-width:880px){ .cat-preco{font-size:28px;} #main .cat select{max-width:none;} }
   .breakdown{margin-top:12px; font-size:13.5px;}
@@ -449,6 +453,7 @@ function migratePedido(p){
     // com o valor exato de quando foram feitos).
     maoObraValor: p.maoObraValor ?? 0,
     descontoComercial: p.descontoComercial ?? 0,
+    acrescimoPeca: p.acrescimoPeca ?? 0,      // acréscimo de mercado (R$ por peça) somado aos 3 preços
     observacoes: p.observacoes ?? '',
     // embalagens e adicionais escolhidos neste orçamento (itens do catálogo único "Extras" + quantidade)
     extrasItens: Array.isArray(p.extrasItens) ? p.extrasItens
@@ -1143,11 +1148,15 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   // Atacado automático: só nas vendas diretas (redes sociais e mínima), a partir de N peças.
   const atacadoAtivo = (cfg.atacadoQtdMin||0) > 0 && qtd >= cfg.atacadoQtdMin && (cfg.descAtacado||0) > 0;
   const fatorAtacado = atacadoAtivo ? 1 - cfg.descAtacado : 1;
-  const socialUnitBruto = qtd > 0 ? pricingSocial.recomendado.preco * fatorAtacado / qtd : 0;
+  // Acréscimo de mercado (R$ por peça): quando o preço calculado fica bem abaixo do que o mercado
+  // cobra, soma um valor fixo por peça aos 3 preços, antes do arredondamento de vitrine. Fica fora
+  // do desconto de atacado e só aumenta o preço (o piso de segurança continua valendo).
+  const acrescimoPeca = Math.max(0, p.acrescimoPeca||0);
+  const socialUnitBruto = qtd > 0 ? pricingSocial.recomendado.preco * fatorAtacado / qtd + acrescimoPeca : 0;
   // Todos os preços de vitrine terminam em ,90 — por peça nas vendas diretas, por anúncio no marketplace.
   const pisoAnuncio = anuncios > 0 ? pricingEcom.precoMinimo / anuncios : 0;
   const pisoPecaSocial = qtd > 0 ? pricingSocial.precoMinimo / qtd : 0;
-  const precoAnuncio = anuncios > 0 ? arredondar90(pricingEcom.recomendado.preco / anuncios, pisoAnuncio) : 0;
+  const precoAnuncio = anuncios > 0 ? arredondar90(pricingEcom.recomendado.preco / anuncios + acrescimoPeca * kit, pisoAnuncio) : 0;
   const categorias = {
     ecommerce: { id:'ecommerce', pricing: pricingEcom, preco: precoAnuncio * anuncios, canal: canalEcom, kit, precoAnuncio },
     social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto, pisoPecaSocial) * qtd },
@@ -1179,7 +1188,7 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
     maoObraTotal,
     custoProdutivoAntesRisco, custoRisco, custoProdutivoAposRisco,
     custoExtrasItens, custosIndiretos,
-    custoTotal, precoUnitario, precoUnitarioFinal, precoBase, descontoComercial, final, categorias, categoria, atacadoAtivo,
+    custoTotal, precoUnitario, precoUnitarioFinal, precoBase, descontoComercial, acrescimoPeca, final, categorias, categoria, atacadoAtivo,
     trava, precoAtualSemTrava, freteCliente, totalCliente,
     ...pricing
   };
@@ -1625,6 +1634,19 @@ function runSelfTests(){
     push('Teste 32 — Desconto comercial de R$10 reduz o total e o lucro (antes só aparecia no PDF)',
       Math.abs(r.final.preco - (r.precoBase - 10)) < 0.001 && r.final.lucro < r.categorias[r.categoria].b.lucro,
       `total R$${r.precoBase.toFixed(2)} → R$${r.final.preco.toFixed(2)}, lucro R$${r.categorias[r.categoria].b.lucro.toFixed(2)} → R$${r.final.lucro.toFixed(2)}`);
+  }
+
+  // Teste 32b — acréscimo de mercado soma R$ por peça aos 3 preços (antes do arredondamento)
+  {
+    const cfg = { ...DEFAULT_CONFIG, percFalha:0, percPerdas:0, custosIndiretosHora:0 };
+    const base = { quantidade:10, maoObraValor:50 };
+    const r0 = calcPedidoCore(pedidoTeste(base), cfg, null, null);
+    const r5 = calcPedidoCore(pedidoTeste({ ...base, acrescimoPeca:5 }), cfg, null, null);
+    const dS = r5.categorias.social.unit - r0.categorias.social.unit;
+    const dM = r5.categorias.minima.unit - r0.categorias.minima.unit;
+    push('Teste 32b — Acréscimo de mercado de R$5/peça sobe redes sociais e mínima (≈R$5, com arredondamento de vitrine) e aumenta o lucro',
+      dS >= 3 && dS <= 7.5 && dM >= 3 && dM <= 7.5 && r5.final.lucro > r0.final.lucro,
+      `redes sociais ${fmtR(r0.categorias.social.unit)} → ${fmtR(r5.categorias.social.unit)}, mínima ${fmtR(r0.categorias.minima.unit)} → ${fmtR(r5.categorias.minima.unit)}`);
   }
 
   // Teste 33 — preço mínimo de venda garante a margem mínima (30%), não "zero de lucro"
@@ -2119,7 +2141,7 @@ function emptyPedido(){
     quantidade:0, materialId:'', peso:0, materiaisItens:[], impressoraId: state.impressoras[0]?.id||'',
     tempoImpressao:0, canalVendaId: (state.canais.find(canalCobraTaxa) || state.canais[0])?.id || '', categoriaVenda:'social',
     maoObraValor: state.config.maoObraPadrao||0,
-    descontoComercial: 0, observacoes: '',
+    descontoComercial: 0, acrescimoPeca: 0, observacoes: '',
     extrasItens:[],
     usaLote:false, capacidadeFornada:0, tempoFornadaParcial:0, pesoFornadaParcialOverride:0,
     completarFornada:false, modoProducao:'sobDemanda',
@@ -2335,6 +2357,11 @@ function viewNovoPedido(){
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
           </div>
+          <div class="acrescimo-mercado">
+            <label for="acrescimo-peca">Acréscimo de mercado <small>(R$ por peça)</small></label>
+            <input id="acrescimo-peca" type="number" inputmode="decimal" min="0" step="0.5" data-p="acrescimoPeca" value="${esc(draft.acrescimoPeca||0)}" ${r.trava?'disabled':''}>
+            <small>Somado aos 3 preços quando o mercado cobra bem mais que o calculado.</small>
+          </div>
           ${r.trava ? `<div class="tag-note info" style="margin:12px 0 0;">🔒 <strong>Preço travado em ${fmtR(r.final.preco)}</strong> desde ${fmtData(r.trava.data)} (pedido ${esc(draft.status.toLowerCase())}). Mudanças em filamentos, taxas ou margens não alteram mais esse valor.${Math.abs(r.precoAtualSemTrava - r.final.preco) > 0.009 ? ` Com os custos de hoje sairia por ${fmtR(r.precoAtualSemTrava)}.` : ''}
             <div style="margin-top:8px;"><button type="button" class="btn ghost small" id="destravar-preco">Destravar e recalcular</button></div></div>` : ''}
           <div class="breakdown" style="margin-top:10px;">
@@ -2343,6 +2370,7 @@ function viewNovoPedido(){
             <div class="line" style="font-weight:700;"><span>Total para o cliente</span><span>${fmtR(r.totalCliente)}</span></div>` : ''}
             <div class="line"><span>Lucro / margem líquida</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
             <div class="line"><span>Piso de segurança (margem ${fmtP(state.config.percMargemMinima||0)})</span><span>${fmtR(r.precoMinimo)}</span></div>
+            ${r.acrescimoPeca>0 && !r.trava ? `<div class="line"><span>Acréscimo de mercado incluído</span><span>+${fmtR(r.acrescimoPeca)}/peça</span></div>` : ''}
             ${r.descontoComercial>0 ? `<div class="line"><span>Desconto em R$ aplicado</span><span>−${fmtR(r.descontoComercial)}</span></div>` : ''}
             ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">Com os descontos o preço fica abaixo do piso de segurança.</div>` : ''}
           </div>
