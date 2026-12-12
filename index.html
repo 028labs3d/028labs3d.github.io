@@ -1779,6 +1779,10 @@ function textoWhatsApp(p){
     '',
     `📦 *Produto:* ${p.produto || 'Peça personalizada sob encomenda'}`,
     `🔢 *Quantidade:* ${p.quantidade||0} unidade(s)`,
+    // valor unitário só quando há mais de uma peça (no marketplace com kit, mostra o valor do kit)
+    (r.categoria==='ecommerce' && r.categorias.ecommerce.kit > 1)
+      ? `🏷️ *Valor por kit de ${r.categorias.ecommerce.kit}:* ${fmtR(r.categorias.ecommerce.precoAnuncio)}`
+      : ((p.quantidade||0) > 1 ? `🏷️ *Valor unitário:* ${fmtR(r.precoUnitarioFinal)}` : null),
     r.freteCliente > 0 ? `🛍️ *Produtos:* ${fmtR(r.final.preco)}` : null,
     r.freteCliente > 0 ? `🚚 *Frete:* ${fmtR(r.freteCliente)}` : null,
     `💰 *Valor total:* ${fmtR(r.totalCliente)}`,
