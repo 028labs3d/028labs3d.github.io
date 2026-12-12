@@ -1663,14 +1663,19 @@ function textoWhatsApp(p){
   const r = calcPedido(p);
   let validade = '';
   if (p.data){ const d = new Date(p.data+'T00:00:00'); d.setDate(d.getDate()+7); validade = d.toLocaleDateString('pt-BR'); }
+  // *texto* = negrito e _texto_ = itálico no WhatsApp; linhas vazias separam os blocos.
   return [
-    `ORÇAMENTO 028Labs nº ${codigoPedido(p)}`,
-    `Produto: ${p.produto || 'Peça personalizada sob encomenda'}`,
-    `Quantidade: ${p.quantidade||0} unidade(s)`,
-    `Valor total: ${fmtR(r.final.preco)}`,
+    `*ORÇAMENTO 028Labs nº ${codigoPedido(p)}*`,
+    '',
+    `📦 *Produto:* ${p.produto || 'Peça personalizada sob encomenda'}`,
+    `🔢 *Quantidade:* ${p.quantidade||0} unidade(s)`,
+    `💰 *Valor total:* ${fmtR(r.final.preco)}`,
+    '',
     validade ? `📅 Validade do orçamento: até ${validade}.` : null,
+    validade ? '' : null,
     `Agradecemos o seu interesse em nossos produtos! Será um prazer fazer parte do seu pedido. 💙`,
-    `028Labs – Peças criativas, diferentes e surpreendentes!`,
+    '',
+    `_028Labs – Peças criativas, diferentes e surpreendentes!_`,
   ].filter(l => l !== null).join('\n');
 }
 async function copiarTexto(texto, botao){
