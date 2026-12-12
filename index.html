@@ -57,7 +57,7 @@
   }
   .topbar, .scrim{display:none;}
 
-  main{margin-left:var(--rail-w); padding:36px 44px 60px; max-width:calc(1200px + var(--rail-w));}
+  main{margin-left:var(--rail-w); padding:36px 44px 60px; max-width:calc(1480px + var(--rail-w));}
   h1{font-family:var(--display); font-weight:700; font-size:30px; line-height:1.15; letter-spacing:-.01em; margin:0 0 6px;}
   .lead{color:var(--ink-soft); margin:0 0 24px; max-width:62ch;}
 
@@ -77,6 +77,8 @@
   input:disabled{background:var(--locked-bg); color:var(--locked-text);}
   .field.locked input{background:var(--locked-bg); color:var(--locked-text);}
   .dhm-group{display:flex; gap:6px;}
+  .grid > .field-dhm{grid-column:1 / -1; max-width:440px;}
+  .dhm-item input{min-width:2.5em;}
   .dhm-item{flex:1; display:flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:9px; padding:0 8px; background:var(--input-bg);}
   .dhm-item input{border:none; padding:9px 0; width:100%; text-align:right;}
   .dhm-item input:focus{outline:none;}
@@ -90,7 +92,7 @@
   tr:last-child td{border-bottom:none;}
   .mono{font-variant-numeric:tabular-nums;}
   .num{text-align:right; font-variant-numeric:tabular-nums;}
-  .btn{all:unset; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 18px; border-radius:10px; font-size:14px; font-weight:700; background:var(--accent); color:#fff; transition:background .12s;}
+  .btn{all:unset; box-sizing:border-box; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 18px; border-radius:10px; font-size:14px; font-weight:700; background:var(--accent); color:#fff; transition:background .12s;}
   .btn:hover{background:var(--accent-dark);}
   .btn.ghost{background:transparent; color:var(--ink); box-shadow:inset 0 0 0 1px var(--line);}
   .btn.ghost:hover{background:var(--locked-bg);}
@@ -98,7 +100,8 @@
   .btn.danger{background:transparent; color:var(--danger); box-shadow:inset 0 0 0 1px #e6b3ae;}
   .btn.danger:hover{background:#fbeceb;}
   .btn:focus-visible{outline:2px solid var(--accent); outline-offset:2px;}
-  .row-actions{display:flex; gap:6px; flex-wrap:wrap;}
+  .row-actions{display:flex; gap:6px; flex-wrap:nowrap;}
+  td.row-actions{white-space:nowrap;}
   .toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;}
   .empty{padding:26px; text-align:center; color:var(--ink-soft);}
   .badge{display:inline-block; font-size:12px; padding:2px 9px; border-radius:20px; font-weight:600;}
@@ -150,8 +153,27 @@
   .breakdown .line{display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px dashed var(--line);}
   .breakdown .line span:first-child{color:var(--ink-soft);}
   .breakdown .line span:last-child{font-variant-numeric:tabular-nums; text-align:right;}
-  .two-col{display:grid; grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr); gap:20px; align-items:start;}
+  .two-col{display:grid; grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr); gap:22px; align-items:start;}
   .result-panel{position:sticky; top:20px;}
+  @media (max-width:1180px){
+    .two-col{grid-template-columns:minmax(0,1fr);}
+    .result-panel{position:static;}
+  }
+  /* telas médias (notebook/tablet deitado): esconde colunas secundárias e encolhe campos das tabelas */
+  @media (min-width:881px) and (max-width:1280px){
+    #main .col-sec{display:none;}
+    #main .card td input, #main .card td select{width:100% !important; min-width:60px !important;}
+    #main th, #main td{padding:8px 6px;}
+    #main .card{padding:18px;}
+  }
+  /* ações da lista: Editar + WhatsApp visíveis, o resto no menu ⋯ */
+  .mais-acoes{position:relative; display:inline-block;}
+  .mais-acoes > summary{list-style:none; cursor:pointer;}
+  .mais-acoes > summary::-webkit-details-marker{display:none;}
+  .mais-acoes[open] > .menu-acoes{display:flex;}
+  .menu-acoes{display:none; position:absolute; right:0; top:calc(100% + 4px); z-index:30; flex-direction:column; gap:4px; min-width:140px;
+    background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:6px; box-shadow:0 8px 24px rgba(0,0,0,.14);}
+  .menu-acoes .btn{justify-content:flex-start; width:100%; box-sizing:border-box;}
   .actions{display:flex; gap:8px; margin-top:16px; flex-wrap:wrap;}
 
   details.subdetails{border:1px solid var(--line); border-radius:12px; margin-top:14px; background:var(--panel);}
@@ -162,6 +184,13 @@
   details.subdetails[open] summary{border-bottom:1px solid var(--line);}
   details.subdetails > div{padding:16px;}
   .add-item-row{display:flex; gap:8px; margin-bottom:14px; align-items:flex-end;}
+  .add-item-row{flex-wrap:wrap;}
+  .add-item-row .field{min-width:0;}
+  .add-item-row select, .add-item-row input{min-width:0;}
+  .add-mat-row .field:nth-child(1){flex:1 1 150px !important;}
+  .add-mat-row .field:nth-child(2){flex:2.2 1 260px !important;}
+  .add-mat-row .field:nth-child(3){flex:.8 1 110px !important;}
+  .add-mat-row .btn{flex:0 0 auto;}
   tr.row-selected td{background:var(--accent-soft);}
   .fornadas-lista{margin-top:10px;}
   .fornada-card{border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:8px;}
@@ -221,6 +250,9 @@
     .grid{grid-template-columns:1fr 1fr;}
     .add-item-row{flex-wrap:wrap;} .add-item-row .field{flex:1 1 100% !important;}
     .add-item-row .btn{width:100%;}
+    .add-mat-row .field:nth-child(1), .add-mat-row .field:nth-child(2){flex:1 1 100% !important;}
+    .add-mat-row .field:nth-child(3){flex:1 1 0 !important;}
+    .add-mat-row .btn{width:auto !important; flex:0 0 auto;}
     /* tabelas → cartões (o rótulo de cada célula vem do cabeçalho da tabela) */
     #main table, #main tbody, #main tr, #main td{display:block; width:100%;}
     #main thead{display:none;}
@@ -229,6 +261,7 @@
     #main td[data-label]::before{content:attr(data-label); font-family:var(--sans); color:var(--ink-soft); font-size:12.5px; font-weight:600; text-align:left; flex-shrink:0; max-width:50%;}
     #main td input, #main td select{width:auto !important; max-width:60%; min-width:90px; flex:1;}
     #main td.row-actions, #main td:not([data-label]){justify-content:flex-end;}
+    #main td.row-actions{flex-wrap:wrap;}
     #main td[colspan]{display:block; text-align:left;}
     .bottom-bar.on{display:flex; position:fixed; left:0; right:0; bottom:0; z-index:40; align-items:center; gap:12px;
       padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px)); background:var(--panel); border-top:1px solid var(--line); box-shadow:0 -6px 24px rgba(0,0,0,.08);}
@@ -698,7 +731,8 @@ document.addEventListener('visibilitychange', ()=>{
 });
 window.addEventListener('focus', ()=>sincronizar());
 window.addEventListener('online', ()=>sincronizar());
-document.addEventListener('keydown', ev=>{ if (ev.key==='Escape') document.body.classList.remove('menu-aberto'); });
+document.addEventListener('keydown', ev=>{ if (ev.key==='Escape'){ document.body.classList.remove('menu-aberto'); document.querySelectorAll('.mais-acoes[open]').forEach(d=>d.open=false); } });
+document.addEventListener('click', ev=>{ document.querySelectorAll('.mais-acoes[open]').forEach(d=>{ if (!d.contains(ev.target)) d.open = false; }); });
 // Duas abas abertas no mesmo navegador: quando uma salva, a outra se atualiza na hora.
 window.addEventListener('storage', ev=>{
   if (ev.key === LS_DATA_KEY && ev.newValue){
@@ -1918,7 +1952,7 @@ function composeDHM(dias, horas, minutos){
 }
 function fieldDHM(key, label){
   const { dias, horas, minutos } = decompDHM(draft[key]);
-  return `<div class="field">
+  return `<div class="field field-dhm">
     <label>${label}</label>
     <div class="dhm-group">
       <div class="dhm-item"><input type="number" min="0" step="1" data-dhm="${key}" data-dhm-u="d" value="${esc(dias)}"><span>d</span></div>
@@ -2008,9 +2042,9 @@ function viewMateriais(){
       <td class="num mono">${m.pesoRolo}</td>
       <td class="num mono">${fmtR(m.precoRolo)}</td>
       <td class="num mono">${fmtR(precoGrama(m))}</td>
-      <td>${m.fornecedor||''}</td>
-      <td>${fmtData(m.dataUltimaCompra)||''}</td>
-      <td class="mono" style="text-align:center; cursor:default;" title="${(m.historico||[]).length ? (m.historico||[]).map(h=>`${h.data||'sem data'} · ${h.fornecedor||'sem fornecedor'} · ${fmtR(h.precoRolo||0)}`).join('\n') : 'Sem compras anteriores registradas'}">${(m.historico||[]).length}</td>
+      <td class="col-sec">${esc(m.fornecedor||'')}</td>
+      <td class="col-sec">${fmtData(m.dataUltimaCompra)||''}</td>
+      <td class="mono col-sec" style="text-align:center; cursor:default;" title="${(m.historico||[]).length ? (m.historico||[]).map(h=>`${h.data||'sem data'} · ${h.fornecedor||'sem fornecedor'} · ${fmtR(h.precoRolo||0)}`).join('\n') : 'Sem compras anteriores registradas'}">${(m.historico||[]).length}</td>
       <td class="row-actions"><button class="btn ghost small" data-editar-mat="${m.id}">Editar</button>
         <button class="btn danger small" data-del-mat="${m.id}">Remover</button></td></tr>`).join('');
 
@@ -2039,7 +2073,7 @@ function viewMateriais(){
       </div>
     </div>
     <div class="card"><div class="toolbar"><h2 style="margin:0">Filamentos cadastrados</h2></div>
-      <table><thead><tr><th>Material</th><th>Marca</th><th>Tipo</th><th>Peso rolo (g)</th><th>Preço rolo (R$)</th><th>R$/g <span class="lock-tag">calc</span></th><th>Fornecedor</th><th>Última compra</th><th>Histórico</th><th></th></tr></thead>
+      <table><thead><tr><th>Material</th><th>Marca</th><th>Tipo</th><th>Peso rolo (g)</th><th>Preço rolo (R$)</th><th>R$/g <span class="lock-tag">calc</span></th><th class="col-sec">Fornecedor</th><th class="col-sec">Última compra</th><th class="col-sec">Histórico</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="10"><div class="empty">Nenhum material cadastrado ainda.</div></td></tr>`}</tbody></table></div>`;
 }
 function viewImpressoras(){
@@ -2066,8 +2100,8 @@ function viewExtras(){
       <td><input data-ext="nome" value="${esc(e.nome)}" style="min-width:160px"></td>
       <td><input data-ext="valor" type="number" min="0" step="0.01" value="${esc(e.valor)}" style="width:100px" class="num"></td>
       <td><select data-ext="tipoCobranca">
-          <option value="unidade" ${e.tipoCobranca!=='fixo'?'selected':''}>Por unidade escolhida</option>
-          <option value="fixo" ${e.tipoCobranca==='fixo'?'selected':''}>Valor fixo (1x, não multiplica)</option>
+          <option value="unidade" ${e.tipoCobranca!=='fixo'?'selected':''}>Por unidade</option>
+          <option value="fixo" ${e.tipoCobranca==='fixo'?'selected':''}>Valor fixo (1x)</option>
         </select></td>
       <td><button class="btn danger small" data-del-ext="${e.id}">Remover</button></td></tr>`).join('');
   return `<h1>Embalagens e adicionais</h1><p class="lead">Caixas, saquinhos, cartões, brindes. Escolha os itens e a quantidade em cada orçamento.</p>
@@ -2220,13 +2254,13 @@ function viewNovoPedido(){
           <h2 style="margin-top:22px;">Filamentos</h2>
           <p class="card-note">Um por cor ou material, com o peso ${draft.usaLote ? 'de uma fornada cheia' : 'do pedido inteiro'}.</p>
           ${state.materiais.length ? `
-          <div class="add-item-row">
-            <div class="field" style="flex:1;"><label>Tipo</label><select id="add-matitem-tipo">${fil.tipos.map(t=>`<option value="${esc(t)}" ${t===fil.tipo?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
-            <div class="field" style="flex:2;"><label>Cor</label><select id="add-matitem-select">${fil.doTipo.map(m=>`<option value="${esc(m.id)}" ${m.id===fil.sel?.id?'selected':''}>${esc(nomeCor(m))}${m.marca?` · ${esc(m.marca)}`:''} — ${fmtR(precoGrama(m))}/g</option>`).join('')}</select></div>
-            <div class="field" style="flex:1;"><label>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do pedido (g)'}</label><input id="add-matitem-peso" type="number" inputmode="decimal" min="0" step="1" value="${esc(pesoFilamentoDigitado)}" placeholder="0"></div>
+          <div class="add-item-row add-mat-row">
+            <div class="field"><label>Tipo</label><select id="add-matitem-tipo">${fil.tipos.map(t=>`<option value="${esc(t)}" ${t===fil.tipo?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+            <div class="field"><label>Cor</label><select id="add-matitem-select">${fil.doTipo.map(m=>`<option value="${esc(m.id)}" ${m.id===fil.sel?.id?'selected':''}>${esc(nomeCor(m))} — ${fmtR(precoGrama(m))}/g${m.marca?` · ${esc(m.marca)}`:''}</option>`).join('')}</select></div>
+            <div class="field"><label>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso (g)'}</label><input id="add-matitem-peso" type="number" inputmode="decimal" min="0" step="1" value="${esc(pesoFilamentoDigitado)}" placeholder="0"></div>
             <button class="btn" id="add-matitem">Adicionar</button>
           </div>` : `<div class="tag-note" style="margin-bottom:0;">Nenhum filamento cadastrado — vá em "Materiais" no menu para criar.</div>`}
-          ${draft.materiaisItens.length ? `<table><thead><tr><th>Filamento</th><th>R$/g</th><th>${draft.usaLote ? 'Peso na fornada cheia (g)' : 'Peso do lote (g)'}</th><th>Custo</th><th></th></tr></thead><tbody>
+          ${draft.materiaisItens.length ? `<table><thead><tr><th>Filamento</th><th>R$/g</th><th>${draft.usaLote ? 'Peso na fornada (g)' : 'Peso (g)'}</th><th>Custo</th><th></th></tr></thead><tbody>
             ${draft.materiaisItens.map(it=>{ const m = state.materiais.find(x=>x.id===it.materialId);
               const nome = m ? `${tipoDe(m)} ${nomeCor(m)}${m.marca?` (${m.marca})`:''}` : '(removido do cadastro)';
               const pg = m ? precoGrama(m) : 0;
@@ -2378,14 +2412,17 @@ function viewListaPedidos(){
   });
   const rows = lista.map(p=>{ const r = calcPedido(p);
     return `<tr><td class="mono">${codigoPedido(p)}</td><td>${fmtData(p.data)}</td><td>${esc(p.cliente)}</td><td>${esc(p.produto)}</td>
-      <td class="num">${p.quantidade}</td><td class="num mono">${fmtR(r.custoTotal)}</td>
+      <td class="num">${p.quantidade}</td><td class="num mono col-sec">${fmtR(r.custoTotal)}</td>
       <td class="num mono">${r.trava ? '🔒 ' : ''}${fmtR(r.final.preco)}</td><td class="num mono" style="color:${r.final.lucro<0?'var(--danger)':'var(--ok)'}">${fmtR(r.final.lucro)}</td>
       <td><span class="badge ${statusClass[p.status]||''}">${p.status}</span></td>
       <td class="row-actions"><button class="btn ghost small" data-edit-pedido="${p.id}">Editar</button>
-        <button class="btn ghost small" data-dup-pedido="${p.id}">Duplicar</button>
         <button class="btn ghost small" data-whats-pedido="${p.id}">WhatsApp</button>
-        <button class="btn ghost small" data-pdf-pedido="${p.id}">PDF</button>
-        <button class="btn danger small" data-del-pedido="${p.id}">Excluir</button></td></tr>`; }).join('');
+        <details class="mais-acoes"><summary class="btn ghost small" aria-label="Mais ações">⋯</summary>
+          <div class="menu-acoes">
+            <button class="btn ghost small" data-pdf-pedido="${p.id}">Gerar PDF</button>
+            <button class="btn ghost small" data-dup-pedido="${p.id}">Duplicar</button>
+            <button class="btn danger small" data-del-pedido="${p.id}">Excluir</button>
+          </div></details></td></tr>`; }).join('');
   return `<h1>Orçamentos</h1><p class="lead">Preço e lucro já consideram o desconto dado em cada pedido.</p>
     <div class="card"><div class="grid">
         <div class="field"><label>Buscar (cliente, produto ou código)</label><input id="hist-busca" value="${esc(histBusca)}" placeholder="ex: Bruno, chaveiro, K7M2Q9"></div>
@@ -2397,7 +2434,7 @@ function viewListaPedidos(){
           <option value="numero-asc" ${histOrdenacao==='numero-asc'?'selected':''}>Criados primeiro</option>
         </select></div>
       </div></div>
-    <div class="card" style="overflow-x:auto;"><table><thead><tr><th>Código</th><th>Data</th><th>Cliente</th><th>Produto</th><th>Qtd</th><th>Custo</th><th>Preço</th><th>Lucro</th><th>Status</th><th></th></tr></thead>
+    <div class="card" style="overflow-x:auto;"><table><thead><tr><th>Código</th><th>Data</th><th>Cliente</th><th>Produto</th><th>Qtd</th><th class="col-sec">Custo</th><th>Preço</th><th>Lucro</th><th>Status</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="10"><div class="empty">${state.pedidos.length ? 'Nenhum orçamento bate com a busca/filtro.' : 'Nenhum orçamento salvo ainda. Vá em "Novo orçamento".'}</div></td></tr>`}</tbody></table></div>`;
 }
 function viewTestes(){
