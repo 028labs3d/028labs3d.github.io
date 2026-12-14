@@ -127,6 +127,18 @@
   .cat-ecommerce{--cor:#e8590c;}
   .cat-social{--cor:#b8336a;}
   .cat-minima{--cor:#1f6f78;}
+  /* Mercado Livre selecionado: cartão amarelo, com texto escuro para ficar legível */
+  .cat-ecommerce.cat-ml{--cor:#ffe600; --cor-chip:#2d3277; color:#2d3277;
+    background:repeating-linear-gradient(180deg, rgba(0,0,0,.035) 0 2px, transparent 2px 5px), var(--cor);}
+  .cat-ml .cat-chip{background:#2d3277; color:#ffe600;}
+  .cat-ml .cat-usar{color:#2d3277; box-shadow:inset 0 0 0 1px rgba(45,50,119,.7);}
+  .cat-ml .cat-usar:hover{background:rgba(45,50,119,.1);}
+  .cat-ml .cat-preco small, .cat-ml .cat-sub small, .cat-ml .cat-kit, .cat-ml .cat-min{color:#2d3277;}
+  .cat-ml .cat-min{border-top-color:rgba(45,50,119,.4);}
+  .cat-ml .cat-select{color:#2d3277; border-color:rgba(45,50,119,.5); background-color:rgba(255,255,255,.45);
+    background-image:linear-gradient(45deg, transparent 50%, #2d3277 50%), linear-gradient(135deg, #2d3277 50%, transparent 50%);}
+  .cat-ml .cat-kit input{color:#2d3277; border-color:rgba(45,50,119,.5); background:rgba(255,255,255,.45);}
+  .cat-ml .cat-select:focus, .cat-ml .cat-kit input:focus, .cat-ml .cat-usar:focus-visible{outline-color:#2d3277;}
   .cat.ativo{opacity:1; box-shadow:0 0 0 3px var(--panel), 0 0 0 5px var(--cor);}
   .cat-topo{display:flex; justify-content:space-between; align-items:center; gap:8px;}
   .cat-nome{font-weight:700; font-size:14.5px;}
@@ -2440,7 +2452,8 @@ function viewNovoPedido(){
                    <div class="cat-min">Mínimo: <strong>${fmtR(r.categorias.minima.unit)}</strong> por peça${c.kitSocial>1 ? ` · <strong>${fmtR(r.categorias.minima.precoKit)}</strong> o kit de ${c.kitSocial}` : ''}${r.qtd>1 ? ` · total ${fmtR(r.categorias.minima.preco)}` : ''}
                      ${r.trava ? '' : (r.categoria==='minima' ? `<button type="button" class="cat-usar cat-usar-min" data-categoria="social">Voltar ao preço normal</button>` : `<button type="button" class="cat-usar cat-usar-min" data-categoria="minima">Usar o mínimo no orçamento</button>`)}</div>`;
               if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
-              return `<div class="cat cat-${id} ${ativo?'ativo':''}">
+              const ehML = id==='ecommerce' && /mercado\s*livre|canal-mercadolivre/i.test(`${canalAtual?.id||''} ${canalAtual?.nome||''}`);
+              return `<div class="cat cat-${id} ${ehML?'cat-ml':''} ${ativo?'ativo':''}">
                 <div class="cat-topo">
                   <span class="cat-nome">${NOME_CATEGORIA[id]}</span>
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
