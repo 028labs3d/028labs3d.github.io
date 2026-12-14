@@ -369,7 +369,7 @@ const DEFAULT_CONFIG = {
   // mesa, acabamento, embalar, atender) e a operação. Como é % do preço, se dilui sozinho entre
   // trabalhos curtos e longos — não precisa lançar mão de obra pedido a pedido.
   percOperacional: 0.07,
-  percMargem: 0.30,
+  percMargem: 0.40, // margem padrão das vendas diretas (redes sociais)
   // Piso de segurança: o menor preço aceitável, que ainda garante esta margem líquida.
   // Nenhum desconto (promoção, atacado, venda mínima, desconto em R$) deve passar dele.
   percMargemMinima: 0.30,
@@ -2482,7 +2482,10 @@ function viewNovoPedido(){
                     ? `<div class="cat-preco">${fmtR(vk)}<small> por kit de ${k} · ${fmtR(vk / k)}/peça${r.qtd > k ? ` · total ${fmtR(c.preco)}` : ''}</small></div>`
                     : `<div class="cat-preco">${fmtR(c.unit)}<small> por peça${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>`;
                 })()}
-                ${c.preco>0 ? `<div class="cat-lucro">Lucro de venda <strong>${fmtR(c.b.lucro)}</strong> · margem <strong>${fmtP(c.b.margemReal)}</strong></div>` : ''}
+                ${(()=>{ // com kit nas redes, o lucro mostrado é o do preço do kit
+                  const bk = id==='social' && c.kitSocial>1 && r.qtd>0 ? c.pricing.breakdown(c.precoKit * r.qtd / c.kitSocial) : c.b;
+                  return c.preco>0 ? `<div class="cat-lucro">Lucro de venda <strong>${fmtR(bk.lucro)}</strong> · margem <strong>${fmtP(bk.margemReal)}</strong></div>` : '';
+                })()}
                 <div class="cat-sub">${sub}</div>
                 ${(()=>{ // lucro e piso de cada método de venda (mudam com taxas e margens de cada um)
                   const pisoTotal = c.pricing.precoMinimo, porKit = id==='ecommerce' && c.kit>1;
@@ -2494,7 +2497,8 @@ function viewNovoPedido(){
                   const m = r.categorias.minima;
                   const kitSoc = id==='social' && c.kitSocial>1;
                   const minVal = id==='ecommerce' ? m.ecom.precoAnuncio : (kitSoc ? m.precoKit : m.unit);
-                  const minB = id==='ecommerce' ? c.pricing.breakdown(m.ecom.precoAnuncio * unidades) : m.b;
+                  const minB = id==='ecommerce' ? c.pricing.breakdown(m.ecom.precoAnuncio * unidades)
+                    : (kitSoc && r.qtd>0 ? c.pricing.breakdown(m.precoKit * r.qtd / c.kitSocial) : m.b);
                   const minKit = '';
                   const botaoMin = id==='social' && !r.trava ? (r.categoria==='minima'
                     ? `<button type="button" class="cat-usar cat-usar-min" data-categoria="social">Voltar ao preço normal</button>`
