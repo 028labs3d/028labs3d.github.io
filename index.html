@@ -153,6 +153,7 @@
   .cat-info{margin-top:8px; font-size:12.5px; line-height:1.5; background:rgba(0,0,0,.14); padding:6px 10px; border-radius:8px;}
   .cat-info > div{display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 10px;}
   .cat-info > div > span, .cat-info > div > strong{white-space:nowrap;}
+  .cat-info > div.cat-info-sub{border-top:0; margin-top:0; padding-top:0;}
   .cat-info > div + div{border-top:1px solid rgba(255,255,255,.15); padding-top:2px; margin-top:2px;}
   .cat-info > div.cat-info-acao{justify-content:flex-end; border-top:0; padding-top:4px;}
   .cat-ml .cat-info > div + div{border-top-color:rgba(45,50,119,.15);}
@@ -2476,7 +2477,7 @@ function viewNovoPedido(){
                   // preço mínimo (venda mínima: −descMinima) — no marketplace por anúncio, nas redes por peça
                   const m = r.categorias.minima;
                   const minVal = id==='ecommerce' ? m.ecom.precoAnuncio : m.unit;
-                  const minMargem = id==='ecommerce' ? c.pricing.breakdown(m.ecom.precoAnuncio * unidades).margemReal : m.b.margemReal;
+                  const minB = id==='ecommerce' ? c.pricing.breakdown(m.ecom.precoAnuncio * unidades) : m.b;
                   const minKit = id==='social' && c.kitSocial>1 ? ` · kit ${fmtR(m.precoKit)}` : '';
                   const botaoMin = id==='social' && !r.trava ? (r.categoria==='minima'
                     ? `<button type="button" class="cat-usar cat-usar-min" data-categoria="social">Voltar ao preço normal</button>`
@@ -2484,7 +2485,8 @@ function viewNovoPedido(){
                   const un = porKit ? 'kit' : 'peça';
                   // Mínimo e piso num item só: o preço mínimo (venda mínima, que já respeita o piso) e a % do piso
                   return c.preco>0 && minVal>0 ? `<div class="cat-info">
-                    <div><span>Preço mínimo <small>(piso ${fmtP(margemPisoCategoria(id, state.config))})</small></span><strong>${fmtR(minVal)}/${un}${minKit} · lucro ${fmtP(minMargem)}</strong></div>
+                    <div><span>Preço mínimo <small>(piso ${fmtP(margemPisoCategoria(id, state.config))})</small></span><strong>${fmtR(minVal)}/${un}${minKit}</strong></div>
+                    <div class="cat-info-sub"><span>Lucro de venda</span><span><strong>${fmtR(minB.lucro)}</strong> · margem <strong>${fmtP(minB.margemReal)}</strong></span></div>
                     ${botaoMin ? `<div class="cat-info-acao">${botaoMin}</div>` : ''}</div>` : '';
                 })()}
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
