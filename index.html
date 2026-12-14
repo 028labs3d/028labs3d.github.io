@@ -346,6 +346,10 @@ const DEFAULT_CONFIG = {
   // Piso de segurança: o menor preço aceitável, que ainda garante esta margem líquida.
   // Nenhum desconto (promoção, atacado, venda mínima, desconto em R$) deve passar dele.
   percMargemMinima: 0.30,
+  // Marketplace tem margem própria (sobre o preço final): ganha-se no volume, e a margem cheia
+  // ali também incidiria sobre as taxas da plataforma. Os valores acima valem só para vendas diretas.
+  percMargemMarketplace: 0.25,
+  percMargemMinimaMarketplace: 0.20,
   percComissao: 0, // mantido por compatibilidade (usado só pelos testes internos abaixo)
   // Comissão por canal: agora é um catálogo (aba "Canais de Venda"), igual Embalagens/Adicionais —
   // veja state.canais e seedExample() mais abaixo.
@@ -897,6 +901,19 @@ function descreverFaixa(f){ if (!(f.comissao>0) && !(f.taxaFixa>0)) return 'sem 
 // Mantida por compatibilidade: comissão percentual da primeira faixa.
 function comissaoDoCanal(canalVendaId, canaisCat){ return faixasDoCanalId(canalVendaId, canaisCat)[0].comissao; }
 
+// Config do marketplace: mesma config, mas com a margem e o piso próprios do marketplace.
+function cfgMarketplace(cfg){
+  return { ...cfg,
+    percMargem: cfg.percMargemMarketplace ?? DEFAULT_CONFIG.percMargemMarketplace,
+    percMargemMinima: cfg.percMargemMinimaMarketplace ?? DEFAULT_CONFIG.percMargemMinimaMarketplace };
+}
+function margemPisoCategoria(categoria, cfg){ return categoria==='ecommerce' ? cfgMarketplace(cfg).percMargemMinima : (cfg.percMargemMinima||0); }
+// Maior soma de percentuais entre vendas diretas e marketplace (precisa ficar abaixo de 100%).
+function somaPercentuais(cfg, maiorComissao){
+  const base = (cfg.percImpostos||0)+(cfg.percOperacional||0);
+  return Math.max(base + (cfg.percMargem||0), base + maiorComissao + cfgMarketplace(cfg).percMargem);
+}
+
 // Pura: preço TOTAL a partir de um custo total já fechado.
 //   preço = custo + impostos + operação/mão de obra + comissão do canal + lucro
 //   impostos, operação, comissão % e margem são % do PREÇO; a taxa fixa do canal é R$ por item.
@@ -1143,7 +1160,7 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   // chaveiros paga a taxa fixa uma vez só — por isso o marketplace calcula sobre qtd ÷ peças do kit.
   const kit = Math.max(1, Math.floor(p.pecasPorAnuncio||1));
   const anuncios = qtd > 0 ? qtd / kit : 0;
-  const pricingEcom = computePricing(custoTotal, cfg, faixasDoCanal(canalEcom), anuncios);
+  const pricingEcom = computePricing(custoTotal, cfgMarketplace(cfg), faixasDoCanal(canalEcom), anuncios);
   const pricingSocial = computePricing(custoTotal, cfg, SEM_TAXA, qtd);
   // Atacado automático: só nas vendas diretas (redes sociais e mínima), a partir de N peças.
   const atacadoAtivo = (cfg.atacadoQtdMin||0) > 0 && qtd >= cfg.atacadoQtdMin && (cfg.descAtacado||0) > 0;
@@ -1222,7 +1239,7 @@ function validatePedidoForSave(p, cfg){
   const imp = state.impressoras.find(i=>i.id===p.impressoraId);
   if (imp && (!(imp.vidaUtil>0) || !(imp.horasMes>0))) errs.push('A impressora selecionada tem vida útil ou horas produtivas/mês zeradas — corrija em Impressoras.');
   const canalSel = state.canais.find(c=>c.id===p.canalVendaId);
-  const soma = (cfg.percImpostos||0)+(cfg.percOperacional||0)+maiorComissaoCanal(canalSel)+(cfg.percMargem||0);
+  const soma = somaPercentuais(cfg, maiorComissaoCanal(canalSel));
   if (soma >= 1) errs.push('Impostos + operação + comissão + margem somam 100% ou mais — ajuste em Configurações antes de salvar.');
   if (cfg.impedirPrecoAbaixoMinimo && imp){
     const r = calcPedidoCore(p, cfg, mat, imp, state.extras, state.canais, state.materiais);
@@ -1695,6 +1712,21 @@ function runSelfTests(){
       `sem kit: taxa fixa R$${r1.final.taxaFixaV.toFixed(2)}, total R$${r1.final.preco.toFixed(2)} · kit de 5: taxa fixa R$${r5.final.taxaFixaV.toFixed(2)}, total R$${r5.final.preco.toFixed(2)}`);
   }
 
+  // Teste 36b — marketplace com margem própria (25%, piso 20%); vendas diretas seguem com 40%/30%
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0.07, percMargem:0.40, percMargemMinima:0.30,
+      percMargemMarketplace:0.25, percMargemMinimaMarketplace:0.20, percFalha:0, atacadoQtdMin:0 };
+    const canaisCat = [{ id:'shopee', nome:'Shopee', faixas: FAIXAS_SHOPEE_2026 }];
+    const base = { quantidade:4, pecasPorAnuncio:4, maoObraValor:32.87, canalVendaId:'shopee' };
+    const re = calcPedidoCore(pedidoTeste({ ...base, categoriaVenda:'ecommerce' }), cfg, null, null, [], canaisCat);
+    const rs = calcPedidoCore(pedidoTeste({ ...base, categoriaVenda:'social' }), cfg, null, null, [], canaisCat);
+    const me = re.final.margemReal, ms = rs.final.margemReal;
+    const pisoE = re.breakdown(re.precoMinimo).margemReal, pisoS = rs.breakdown(rs.precoMinimo).margemReal;
+    push('Teste 36b — Kit de 4 na Shopee com margem de marketplace 25% (piso 20%); redes sociais seguem em 40% (piso 30%)',
+      me > 0.23 && me < 0.27 && ms > 0.38 && Math.abs(pisoE - 0.20) < 1e-6 && Math.abs(pisoS - 0.30) < 1e-6,
+      `kit ${fmtR(re.final.preco)} (margem ${fmtP(me)}, lucro ${fmtR(re.final.lucro)}) · redes ${fmtR(rs.final.preco)} (margem ${fmtP(ms)}, lucro ${fmtR(rs.final.lucro)})`);
+  }
+
   // Teste 37 — atacado automático nas vendas diretas a partir da quantidade mínima
   {
     const cfg = { ...DEFAULT_CONFIG, atacadoQtdMin:20, descAtacado:0.10 };
@@ -1994,7 +2026,7 @@ function fieldCheckbox(key, checked, label){
 function viewConfig(){
   const c = state.config;
   const maiorComissao = state.canais.reduce((mx,ch)=>Math.max(mx, maiorComissaoCanal(ch)), 0);
-  const soma = (c.percImpostos||0)+(c.percOperacional||0)+maiorComissao+(c.percMargem||0);
+  const soma = somaPercentuais(c, maiorComissao);
   return `<h1>Custos e margens</h1><p class="lead">Valem para todos os orçamentos. Percentuais em decimal: 0,07 = 7%.</p>
     ${soma>=1 ? `<div class="tag-note err">⚠️ Impostos + operação + a maior comissão de canal + margem somam ${fmtP(soma)} — nenhum preço poderá ser calculado enquanto isso não for corrigido.</div>` : ''}
     <div class="card"><h2>Energia e máquina (padrão)</h2>
@@ -2020,8 +2052,10 @@ function viewConfig(){
         ${fieldNum('percFalha', c.percFalha, 'Reserva para falhas/reimpressões (0–1)')}
         ${fieldNum('percImpostos', c.percImpostos, 'Impostos (0–1)')}
         ${fieldNum('percOperacional', c.percOperacional, 'Operação e mão de obra (0–1, % do preço)')}
-        ${fieldNum('percMargem', c.percMargem, 'Margem líquida desejada (0–1)')}
-        ${fieldNum('percMargemMinima', c.percMargemMinima, 'Margem do piso de segurança (0–1)')}
+        ${fieldNum('percMargem', c.percMargem, 'Margem líquida desejada — vendas diretas (0–1)')}
+        ${fieldNum('percMargemMinima', c.percMargemMinima, 'Margem do piso de segurança — vendas diretas (0–1)')}
+        ${fieldNum('percMargemMarketplace', c.percMargemMarketplace, 'Margem líquida desejada — marketplace (0–1)')}
+        ${fieldNum('percMargemMinimaMarketplace', c.percMargemMinimaMarketplace, 'Margem do piso de segurança — marketplace (0–1)')}
         ${fieldNum('descAtacado', c.descAtacado, 'Desconto de atacado (0–1)')}
         ${fieldNum('atacadoQtdMin', c.atacadoQtdMin, 'Atacado a partir de (peças)', '1')}
         ${fieldNum('descMinima', c.descMinima, 'Desconto da venda mínima (0–1, sobre redes sociais)')}
@@ -2369,7 +2403,7 @@ function viewNovoPedido(){
             ${r.freteCliente>0 ? `<div class="line"><span>Frete de envio (repasse ao cliente)</span><span>${fmtR(r.freteCliente)}</span></div>
             <div class="line" style="font-weight:700;"><span>Total para o cliente</span><span>${fmtR(r.totalCliente)}</span></div>` : ''}
             <div class="line"><span>Lucro / margem líquida</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
-            <div class="line"><span>Piso de segurança (margem ${fmtP(state.config.percMargemMinima||0)})</span><span>${fmtR(r.precoMinimo)}</span></div>
+            <div class="line"><span>Piso de segurança (margem ${fmtP(margemPisoCategoria(r.categoria, state.config))})</span><span>${fmtR(r.precoMinimo)}</span></div>
             ${r.acrescimoPeca>0 && !r.trava ? `<div class="line"><span>Acréscimo de mercado incluído</span><span>+${fmtR(r.acrescimoPeca)}/peça</span></div>` : ''}
             ${r.descontoComercial>0 ? `<div class="line"><span>Desconto em R$ aplicado</span><span>−${fmtR(r.descontoComercial)}</span></div>` : ''}
             ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">Com os descontos o preço fica abaixo do piso de segurança.</div>` : ''}
@@ -2394,7 +2428,7 @@ function viewNovoPedido(){
             <div class="line"><span>Embalagens e adicionais</span><span>${fmtR(r.custoExtrasItens)}</span></div>
             <div class="line"><span>Custos indiretos rateados</span><span>${fmtR(r.custosIndiretos)}</span></div>
             <div class="line" style="font-weight:700; border-bottom:1px solid var(--ink);"><span>Custo total</span><span>${fmtR(r.custoTotal)}</span></div>
-            <div class="line"><span>Piso de segurança (margem ${fmtP(state.config.percMargemMinima||0)})</span><span>${fmtR(r.precoMinimo)}</span></div>
+            <div class="line"><span>Piso de segurança (margem ${fmtP(margemPisoCategoria(r.categoria, state.config))})</span><span>${fmtR(r.precoMinimo)}</span></div>
             <div class="line"><span>Preço escolhido (${NOME_CATEGORIA[r.categoria]}${r.descontoComercial>0?', com desconto':''})</span><span>${fmtR(r.final.preco)}</span></div>
             <div class="line"><span>Imposto</span><span>${fmtR(r.final.impostoV)}</span></div>
             <div class="line"><span>Operação e mão de obra (${fmtP(state.config.percOperacional||0)} do preço)</span><span>${fmtR(r.final.operacionalV)}</span></div>
