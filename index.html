@@ -896,6 +896,17 @@ function arredondar90(v, piso){
   if (abaixo > 0 && v - abaixo <= v * VITRINE_TOLERANCIA + 1e-9 && abaixo + 1e-9 >= (piso || 0)) return abaixo;
   return vitrineAcima(v);
 }
+// Kit nas redes sociais: arredonda o total para BAIXO (vitrine imediatamente abaixo), como desconto
+// para incentivar a compra de mais peças. Se o piso impedir, usa a menor vitrine acima do piso.
+// Nunca sai mais caro que as peças avulsas (unitVitrine × kit).
+function precoKitSocial(brutoKit, pisoKit, avulsoKit){
+  if (!(brutoKit > 0)) return 0;
+  const ok = v => v > 0 && v + 1e-9 >= (pisoKit||0);
+  let v = vitrineAbaixo(brutoKit);
+  if (!ok(v)) v = vitrineAcima(pisoKit);
+  if (avulsoKit > 0 && v > avulsoKit + 1e-9){ const a = vitrineAbaixo(avulsoKit); v = ok(a) ? a : avulsoKit; }
+  return r2(v);
+}
 function canalCobraTaxa(canal){ return !!canal && faixasDoCanal(canal).some(f=>f.comissao>0 || f.taxaFixa>0); }
 function faixasDoCanalId(canalVendaId, canaisCat){ return faixasDoCanal((canaisCat||[]).find(c=>c.id===canalVendaId)); }
 function faixaParaPreco(faixas, precoItem){ let f = faixas[0]; faixas.forEach(x=>{ if (precoItem >= x.de - 1e-9) f = x; }); return f; }
@@ -1185,12 +1196,14 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   const categorias = {
     ecommerce: { id:'ecommerce', pricing: pricingEcom, preco: precoAnuncio * anuncios, canal: canalEcom, kit, precoAnuncio },
     social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto, pisoPecaSocial) * qtd,
-                 kitSocial, precoKit: arredondar90(socialUnitBruto * kitSocial, pisoPecaSocial * kitSocial) },
+                 kitSocial, precoKit: 0 },
     minima:    { id:'minima',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto * fatorMinima, pisoPecaSocial) * qtd,
-                 kitSocial, precoKit: arredondar90(socialUnitBruto * fatorMinima * kitSocial, pisoPecaSocial * kitSocial),
+                 kitSocial, precoKit: 0,
                  ecom: { canal: canalEcom, kit, precoAnuncio: precoAnuncioMinimo, abaixoPiso: precoAnuncioMinimo < pisoAnuncio - 1e-9 } },
   };
   Object.values(categorias).forEach(c=>{ c.b = c.pricing.breakdown(c.preco); c.unit = qtd>0 ? c.preco/qtd : 0; });
+  categorias.social.precoKit = precoKitSocial(socialUnitBruto * kitSocial, pisoPecaSocial * kitSocial, categorias.social.unit * kitSocial);
+  categorias.minima.precoKit = precoKitSocial(socialUnitBruto * fatorMinima * kitSocial, pisoPecaSocial * kitSocial, categorias.minima.unit * kitSocial);
   const trava = (p.precoTravado && p.precoTravado.total > 0) ? p.precoTravado : null;
   const categoria = trava && categorias[trava.categoria] ? trava.categoria
     : (categorias[p.categoriaVenda] ? p.categoriaVenda : (canalCobraTaxa(canalSel) ? 'ecommerce' : 'social'));
@@ -1750,6 +1763,21 @@ function runSelfTests(){
       e.precoAnuncio < r.categorias.ecommerce.precoAnuncio && margemE >= 0.20 - 1e-9 && m.precoKit > 0 && m.precoKit <= r.categorias.social.precoKit
         && Math.abs(r.final.preco - r.categorias.social.preco) < 1e-9,
       `marketplace mínimo ${fmtR(e.precoAnuncio)} (margem ${fmtP(margemE)}) · kit redes ${fmtR(r.categorias.social.precoKit)}, mínimo ${fmtR(m.precoKit)}`);
+  }
+
+  // Teste 36d — kit nas redes: total arredondado para baixo (vitrine), nunca abaixo do piso nem acima das avulsas
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0.07, percMargem:0.40, percMargemMinima:0.30, descMinima:0.03, atacadoQtdMin:0 };
+    const vitrine = v => { const c = Math.round(v*100); return v < 30 ? c % 100 === 90 : c % 500 === 490; };
+    const falhas = [];
+    [3, 5.5, 8.2, 12, 20, 33].forEach(custo => [2,3,4,5,6,10].forEach(kit => {
+      const r = calcPedidoCore(pedidoTeste({ quantidade:kit, pecasPorKitSocial:kit, maoObraValor:custo*kit, categoriaVenda:'social' }), cfg, null, null);
+      ['social','minima'].forEach(id => {
+        const c = r.categorias[id], pisoKit = r.categorias.social.pricing.precoMinimo;
+        if (!vitrine(c.precoKit) || c.precoKit < pisoKit - 1e-9 || c.precoKit > c.unit * kit + 1e-9) falhas.push(`${id} custo ${custo} kit ${kit}: ${c.precoKit}`);
+      });
+    }));
+    push('Teste 36d — Kit nas redes: vitrine para baixo, acima do piso e nunca mais caro que as peças avulsas', !falhas.length, falhas.slice(0,3).join(' · ') || '72 kits conferidos');
   }
 
   // Teste 37 — atacado automático nas vendas diretas a partir da quantidade mínima
