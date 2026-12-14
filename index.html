@@ -135,7 +135,7 @@
   .cat-usar:hover{background:rgba(255,255,255,.18);}
   .cat-usar:focus-visible{outline:2px solid #fff; outline-offset:2px;}
   .cat-preco{font-family:var(--display); font-weight:800; font-size:32px; line-height:1.1; letter-spacing:-.01em; margin-top:4px; font-variant-numeric:tabular-nums;}
-  .cat-preco.cat-preco-2{font-size:24px; margin:6px 0 2px;}
+  .cat-min{flex-basis:100%; width:100%; margin-top:8px; padding-top:7px; border-top:1px dashed rgba(255,255,255,.45); font-size:13px; color:rgba(255,255,255,.95);}
   .cat-preco small{font-family:var(--sans); font-size:12.5px; font-weight:500; letter-spacing:0; color:rgba(255,255,255,.85);}
   .cat-sub{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px;}
   .cat-sub small{font-size:12.5px; color:rgba(255,255,255,.88);}
@@ -2401,22 +2401,19 @@ function viewNovoPedido(){
               if (id==='ecommerce') sub = canaisEcom.length
                 ? `<select class="cat-select" data-p="canalVendaId" aria-label="Marketplace">${canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)}</option>`).join('')}</select>
                    <label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
-                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>`
+                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>
+                   ${r.categorias.minima.ecom.precoAnuncio>0 ? `<div class="cat-min">Mínimo: <strong>${fmtR(r.categorias.minima.ecom.precoAnuncio)}</strong> ${c.kit>1 ? `por kit de ${c.kit}` : 'por peça'}</div>` : ''}`
                 : `<small>Cadastre um marketplace em Cadastros → Canais de venda</small>`;
               if (id==='social') sub = `<label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorKitSocial" value="${esc(c.kitSocial)}" aria-label="Peças por kit nas redes sociais"> ${c.kitSocial===1?'peça':'peças'}${c.kitSocial>1 ? ` → <strong>${fmtR(c.precoKit)}</strong> o kit` : ''}</label>
-                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
-              if (id==='minima'){
-                const e = c.ecom;
-                sub = `${c.kitSocial>1 ? `<small>kit de ${c.kitSocial} nas redes: <strong>${fmtR(c.precoKit)}</strong></small>` : ''}
-                   ${e.canal && e.precoAnuncio>0 ? `<div class="cat-preco cat-preco-2">${fmtR(e.precoAnuncio)}<small> ${esc(e.canal.nome)} · ${e.kit>1 ? `por kit de ${e.kit}` : 'por peça'}</small></div>` : ''}
-                   <small>${fmtP(state.config.descMinima||0)} abaixo dos preços normais${r.atacadoAtivo ? ` · redes com atacado` : ''} · o orçamento usa o preço das redes</small>`;
-              }
+                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>
+                   <div class="cat-min">Mínimo: <strong>${fmtR(r.categorias.minima.unit)}</strong> por peça${c.kitSocial>1 ? ` · <strong>${fmtR(r.categorias.minima.precoKit)}</strong> o kit de ${c.kitSocial}` : ''}</div>`;
+              if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
               return `<div class="cat cat-${id} ${ativo?'ativo':''}">
                 <div class="cat-topo">
                   <span class="cat-nome">${NOME_CATEGORIA[id]}</span>
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} No orçamento</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
-                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : (id==='minima' ? ' redes sociais · por peça' : ' por peça')}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
+                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
                 <div class="cat-sub">${sub}</div>
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
