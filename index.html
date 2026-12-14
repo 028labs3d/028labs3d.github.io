@@ -893,7 +893,7 @@ function canalCobraTaxa(canal){ return !!canal && faixasDoCanal(canal).some(f=>f
 function faixasDoCanalId(canalVendaId, canaisCat){ return faixasDoCanal((canaisCat||[]).find(c=>c.id===canalVendaId)); }
 function faixaParaPreco(faixas, precoItem){ let f = faixas[0]; faixas.forEach(x=>{ if (precoItem >= x.de - 1e-9) f = x; }); return f; }
 function maiorComissaoCanal(canal){ return faixasDoCanal(canal).reduce((m,f)=>Math.max(m,f.comissao),0); }
-function descreverFaixa(f){ if (!(f.comissao>0) && !(f.taxaFixa>0)) return 'sem taxa'; return `${fmtP(f.comissao)}${f.taxaFixa>0?` + ${fmtR(f.taxaFixa)}/item`:''}`; }
+function descreverFaixa(f){ if (!(f.comissao>0) && !(f.taxaFixa>0)) return 'sem taxa'; return `${fmtP(f.comissao)}${f.taxaFixa>0?` + ${fmtR(f.taxaFixa)} por venda`:''}`; }
 // Mantida por compatibilidade: comissão percentual da primeira faixa.
 function comissaoDoCanal(canalVendaId, canaisCat){ return faixasDoCanalId(canalVendaId, canaisCat)[0].comissao; }
 
@@ -2343,7 +2343,7 @@ function viewNovoPedido(){
               if (id==='ecommerce') sub = canaisEcom.length
                 ? `<select class="cat-select" data-p="canalVendaId" aria-label="Marketplace">${canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)}</option>`).join('')}</select>
                    <label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
-                   <small>taxa ${descreverFaixa(c.b.faixa)}</small>`
+                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>`
                 : `<small>Cadastre um marketplace em Cadastros → Canais de venda</small>`;
               if (id==='social') sub = `<small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
               if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
