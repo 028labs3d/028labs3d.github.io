@@ -148,9 +148,13 @@
   .cat-usar:hover{background:rgba(255,255,255,.18);}
   .cat-usar:focus-visible{outline:2px solid #fff; outline-offset:2px;}
   .cat-preco{font-family:var(--display); font-weight:800; font-size:32px; line-height:1.1; letter-spacing:-.01em; margin-top:4px; font-variant-numeric:tabular-nums;}
+  .cat-lucro{font-size:13px; margin-top:2px; color:inherit; opacity:.95;}
+  .cat-info small{font-size:11.5px; opacity:.85;}
   .cat-info{margin-top:8px; font-size:12.5px; line-height:1.5; background:rgba(0,0,0,.14); padding:6px 10px; border-radius:8px;}
-  .cat-info > div{display:flex; justify-content:space-between; gap:10px;}
+  .cat-info > div{display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 10px;}
+  .cat-info > div > span, .cat-info > div > strong{white-space:nowrap;}
   .cat-info > div + div{border-top:1px solid rgba(255,255,255,.15); padding-top:2px; margin-top:2px;}
+  .cat-info > div.cat-info-acao{justify-content:flex-end; border-top:0; padding-top:4px;}
   .cat-ml .cat-info > div + div{border-top-color:rgba(45,50,119,.15);}
   .cat-ml .cat-info{background:rgba(45,50,119,.1);}
   .cat-min{flex-basis:100%; width:100%; margin-top:8px; padding-top:7px; border-top:1px dashed rgba(255,255,255,.45); font-size:13px; color:rgba(255,255,255,.95);}
@@ -2449,13 +2453,10 @@ function viewNovoPedido(){
               if (id==='ecommerce') sub = canaisEcom.length
                 ? `<select class="cat-select" data-p="canalVendaId" aria-label="Marketplace">${canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)}</option>`).join('')}</select>
                    <label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
-                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>
-                   ${r.categorias.minima.ecom.precoAnuncio>0 ? `<div class="cat-min">Mínimo: <strong>${fmtR(r.categorias.minima.ecom.precoAnuncio)}</strong> ${c.kit>1 ? `por kit de ${c.kit}` : 'por peça'} · lucro de <strong>${fmtP(c.pricing.breakdown(r.categorias.minima.ecom.precoAnuncio * (r.qtd / c.kit)).margemReal)}</strong></div>` : ''}`
+                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>`
                 : `<small>Cadastre um marketplace em Cadastros → Canais de venda</small>`;
               if (id==='social') sub = `<label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorKitSocial" value="${esc(c.kitSocial)}" aria-label="Peças por kit nas redes sociais"> ${c.kitSocial===1?'peça':'peças'}${c.kitSocial>1 ? ` → <strong>${fmtR(c.precoKit)}</strong> o kit` : ''}</label>
-                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>
-                   <div class="cat-min">Mínimo: <strong>${fmtR(r.categorias.minima.unit)}</strong> por peça${c.kitSocial>1 ? ` · <strong>${fmtR(r.categorias.minima.precoKit)}</strong> o kit de ${c.kitSocial}` : ''}${r.qtd>1 ? ` · total ${fmtR(r.categorias.minima.preco)}` : ''} · lucro de <strong>${fmtP(r.categorias.minima.b.margemReal)}</strong>
-                     ${r.trava ? '' : (r.categoria==='minima' ? `<button type="button" class="cat-usar cat-usar-min" data-categoria="social">Voltar ao preço normal</button>` : `<button type="button" class="cat-usar cat-usar-min" data-categoria="minima">Usar o mínimo no orçamento</button>`)}</div>`;
+                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
               if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
               const ehML = id==='ecommerce' && /mercado\s*livre|canal-mercadolivre/i.test(`${canalAtual?.id||''} ${canalAtual?.nome||''}`);
               return `<div class="cat cat-${id} ${ehML?'cat-ml':''} ${ativo?'ativo':''}">
@@ -2464,6 +2465,7 @@ function viewNovoPedido(){
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
                 <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
+                ${c.preco>0 ? `<div class="cat-lucro">Lucro de venda <strong>${fmtR(c.b.lucro)}</strong> · margem <strong>${fmtP(c.b.margemReal)}</strong></div>` : ''}
                 <div class="cat-sub">${sub}</div>
                 ${(()=>{ // lucro e piso de cada método de venda (mudam com taxas e margens de cada um)
                   const pisoTotal = c.pricing.precoMinimo, porKit = id==='ecommerce' && c.kit>1;
@@ -2471,11 +2473,19 @@ function viewNovoPedido(){
                   // piso em preço de vitrine (menor valor de vitrine que não fica abaixo do piso) e a margem real nele
                   const pisoVit = unidades>0 ? vitrineAcima(pisoTotal / unidades - 1e-9) : 0;
                   const margemPiso = c.pricing.breakdown(pisoVit * unidades).margemReal;
-                  return c.preco>0 ? `<div class="cat-info">
-                    <div><span>Lucro / margem</span><strong>${fmtR(c.b.lucro)} · ${fmtP(c.b.margemReal)}</strong></div>
-                    <div><span>Piso de segurança</span><strong>${fmtP(margemPisoCategoria(id, state.config))}</strong></div>
-                    <div><span>Valor do piso</span><strong>${fmtR(pisoVit)} ${porKit ? 'por kit' : 'por peça'}</strong></div>
-                    <div><span>Lucro no piso</span><strong>${fmtP(margemPiso)}</strong></div></div>` : '';
+                  // preço mínimo (venda mínima: −descMinima) — no marketplace por anúncio, nas redes por peça
+                  const m = r.categorias.minima;
+                  const minVal = id==='ecommerce' ? m.ecom.precoAnuncio : m.unit;
+                  const minMargem = id==='ecommerce' ? c.pricing.breakdown(m.ecom.precoAnuncio * unidades).margemReal : m.b.margemReal;
+                  const minKit = id==='social' && c.kitSocial>1 ? ` · kit ${fmtR(m.precoKit)}` : '';
+                  const botaoMin = id==='social' && !r.trava ? (r.categoria==='minima'
+                    ? `<button type="button" class="cat-usar cat-usar-min" data-categoria="social">Voltar ao preço normal</button>`
+                    : `<button type="button" class="cat-usar cat-usar-min" data-categoria="minima">Usar o mínimo no orçamento</button>`) : '';
+                  const un = porKit ? 'kit' : 'peça';
+                  // Mínimo e piso num item só: o preço mínimo (venda mínima, que já respeita o piso) e a % do piso
+                  return c.preco>0 && minVal>0 ? `<div class="cat-info">
+                    <div><span>Preço mínimo <small>(piso ${fmtP(margemPisoCategoria(id, state.config))})</small></span><strong>${fmtR(minVal)}/${un}${minKit} · lucro ${fmtP(minMargem)}</strong></div>
+                    ${botaoMin ? `<div class="cat-info-acao">${botaoMin}</div>` : ''}</div>` : '';
                 })()}
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
