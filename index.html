@@ -1231,7 +1231,7 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   categorias.minima.precoKit = precoKitSocial(socialUnitBruto * fatorMinima * kitSocial, pisoPecaSocial * kitSocial, categorias.minima.unit * kitSocial);
   const trava = (p.precoTravado && p.precoTravado.total > 0) ? p.precoTravado : null;
   const categoria = trava && categorias[trava.categoria] ? trava.categoria
-    : (categorias[p.categoriaVenda] ? p.categoriaVenda : (canalCobraTaxa(canalSel) ? 'ecommerce' : 'social'));
+    : (categorias[p.categoriaVenda] ? p.categoriaVenda : 'social'); // orçamento é venda direta: padrão redes sociais
   const cat = categorias[categoria];
   const pricing = cat.pricing;
   const precoUnitario = qtd > 0 ? pricing.recomendado.preco / qtd : 0;
@@ -1422,7 +1422,7 @@ function runSelfTests(){
   {
     const cfg = { ...DEFAULT_CONFIG, percImpostos:0, percMargem:0 };
     const canaisCat = [{ id:'shopee', nome:'Shopee', comissao:0.20 }];
-    const p = pedidoTeste({ quantidade:1, canalVendaId:'shopee', maoObraValor:50 });
+    const p = pedidoTeste({ quantidade:1, canalVendaId:'shopee', maoObraValor:50, categoriaVenda:'ecommerce' });
     const r = calcPedidoCore(p, cfg, null, null, [], canaisCat);
     push('Teste 10 — Comissão do canal (Shopee 20%) aplicada no preço recomendado',
       Math.abs(r.recomendado.comissaoV / r.recomendado.preco - 0.20) < 0.001,
@@ -2470,7 +2470,7 @@ function viewNovoPedido(){
               return `<div class="cat cat-${id} ${ehML?'cat-ml':''} ${ativo?'ativo':''}">
                 <div class="cat-topo">
                   <span class="cat-nome-wrap"><span class="cat-nome">${NOME_CATEGORIA[id]}</span>${seletor}</span>
-                  ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
+                  ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava || id==='ecommerce' ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
                 ${(()=>{ // com kit, o preço principal é o do kit (marketplace e redes), com o valor por peça ao lado
                   const k = id==='ecommerce' ? c.kit : (c.kitSocial||1);
