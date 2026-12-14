@@ -923,13 +923,15 @@ function arredondar90(v, piso){
 }
 // Kit nas redes sociais: arredonda o total para BAIXO (vitrine imediatamente abaixo), como desconto
 // para incentivar a compra de mais peças. Se o piso impedir, usa a menor vitrine acima do piso.
-// Nunca sai mais caro que as peças avulsas (unitVitrine × kit).
+// Não sai mais caro que as peças avulsas, a não ser que o piso impeça (aí fica na menor vitrine acima do piso).
 function precoKitSocial(brutoKit, pisoKit, avulsoKit){
   if (!(brutoKit > 0)) return 0;
   const ok = v => v > 0 && v + 1e-9 >= (pisoKit||0);
   let v = vitrineAbaixo(brutoKit);
   if (!ok(v)) v = vitrineAcima(pisoKit);
-  if (avulsoKit > 0 && v > avulsoKit + 1e-9){ const a = vitrineAbaixo(avulsoKit); v = ok(a) ? a : avulsoKit; }
+  // Mais caro que as avulsas? desce para a vitrine abaixo delas, se o piso deixar; senão fica na vitrine
+  // (o kit sempre termina em valor de vitrine, mesmo que passe alguns centavos das avulsas).
+  if (avulsoKit > 0 && v > avulsoKit + 1e-9){ const a = vitrineAbaixo(avulsoKit); if (ok(a)) v = a; }
   return r2(v);
 }
 function canalCobraTaxa(canal){ return !!canal && faixasDoCanal(canal).some(f=>f.comissao>0 || f.taxaFixa>0); }
@@ -1799,10 +1801,11 @@ function runSelfTests(){
       const r = calcPedidoCore(pedidoTeste({ quantidade:kit, pecasPorKitSocial:kit, maoObraValor:custo*kit, categoriaVenda:'social' }), cfg, null, null);
       ['social','minima'].forEach(id => {
         const c = r.categorias[id], pisoKit = r.categorias.social.pricing.precoMinimo;
-        if (!vitrine(c.precoKit) || c.precoKit < pisoKit - 1e-9 || c.precoKit > c.unit * kit + 1e-9) falhas.push(`${id} custo ${custo} kit ${kit}: ${c.precoKit}`);
+        const avulso = c.unit * kit, podeDescer = vitrineAbaixo(avulso) + 1e-9 >= pisoKit;
+        if (!vitrine(c.precoKit) || c.precoKit < pisoKit - 1e-9 || (podeDescer && c.precoKit > avulso + 1e-9)) falhas.push(`${id} custo ${custo} kit ${kit}: ${c.precoKit}`);
       });
     }));
-    push('Teste 36d — Kit nas redes: vitrine para baixo, acima do piso e nunca mais caro que as peças avulsas', !falhas.length, falhas.slice(0,3).join(' · ') || '72 kits conferidos');
+    push('Teste 36d — Kit nas redes: sempre vitrine, para baixo, acima do piso e não mais caro que as avulsas quando o piso deixa', !falhas.length, falhas.slice(0,3).join(' · ') || '72 kits conferidos');
   }
 
   // Teste 37 — atacado automático nas vendas diretas a partir da quantidade mínima
