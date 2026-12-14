@@ -2472,7 +2472,9 @@ function viewNovoPedido(){
                   <span class="cat-nome-wrap"><span class="cat-nome">${NOME_CATEGORIA[id]}</span>${seletor}</span>
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
-                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
+                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1
+                  ? ` por kit de ${c.kit} · ${fmtR(c.precoAnuncio / c.kit)}/peça${r.qtd > c.kit ? ` · total ${fmtR(c.preco)}` : ''}`
+                  : ` por peça${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}`}</small></div>
                 ${c.preco>0 ? `<div class="cat-lucro">Lucro de venda <strong>${fmtR(c.b.lucro)}</strong> · margem <strong>${fmtP(c.b.margemReal)}</strong></div>` : ''}
                 <div class="cat-sub">${sub}</div>
                 ${(()=>{ // lucro e piso de cada método de venda (mudam com taxas e margens de cada um)
