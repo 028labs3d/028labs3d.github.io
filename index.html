@@ -135,6 +135,7 @@
   .cat-usar:hover{background:rgba(255,255,255,.18);}
   .cat-usar:focus-visible{outline:2px solid #fff; outline-offset:2px;}
   .cat-preco{font-family:var(--display); font-weight:800; font-size:32px; line-height:1.1; letter-spacing:-.01em; margin-top:4px; font-variant-numeric:tabular-nums;}
+  .cat-preco.cat-preco-2{font-size:24px; margin:6px 0 2px;}
   .cat-preco small{font-family:var(--sans); font-size:12.5px; font-weight:500; letter-spacing:0; color:rgba(255,255,255,.85);}
   .cat-sub{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px;}
   .cat-sub small{font-size:12.5px; color:rgba(255,255,255,.88);}
@@ -468,6 +469,7 @@ function migratePedido(p){
     // como cliente frequente → mínima; canal com taxa → e-commerce; sem taxa → social.
     categoriaVenda: p.categoriaVenda || (p.clienteFrequente ? 'minima' : null),
     pecasPorAnuncio: p.pecasPorAnuncio ?? 1, // kit: quantas peças vão num anúncio do marketplace
+    pecasPorKitSocial: p.pecasPorKitSocial ?? 1, // kit nas redes sociais: só mostra o valor do kit
     freteCliente: p.freteCliente ?? 0,        // frete de envio cobrado do cliente (repasse; só nas vendas diretas)
     precoTravado: p.precoTravado ?? null,     // { total, precoBase, categoria, data } — fixado ao aprovar
     status: p.status || 'Orçamento'
@@ -1174,10 +1176,18 @@ function calcPedidoCore(p, cfg, mat, imp, extrasCat, canaisCat, materiaisCat){
   const pisoAnuncio = anuncios > 0 ? pricingEcom.precoMinimo / anuncios : 0;
   const pisoPecaSocial = qtd > 0 ? pricingSocial.precoMinimo / qtd : 0;
   const precoAnuncio = anuncios > 0 ? arredondar90(pricingEcom.recomendado.preco / anuncios + acrescimoPeca * kit, pisoAnuncio) : 0;
+  // Kit nas redes sociais: só informativo (valor de vitrine do kit), não muda o total do pedido.
+  const kitSocial = Math.max(1, Math.floor(p.pecasPorKitSocial||1));
+  const fatorMinima = 1 - (cfg.descMinima||0);
+  // Venda mínima no marketplace: o anúncio com o mesmo desconto da venda mínima, nunca abaixo do piso do marketplace.
+  const precoAnuncioMinimo = anuncios > 0 ? arredondar90((pricingEcom.recomendado.preco / anuncios) * fatorMinima + acrescimoPeca * kit, pisoAnuncio) : 0;
   const categorias = {
     ecommerce: { id:'ecommerce', pricing: pricingEcom, preco: precoAnuncio * anuncios, canal: canalEcom, kit, precoAnuncio },
-    social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto, pisoPecaSocial) * qtd },
-    minima:    { id:'minima',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto * (1 - (cfg.descMinima||0)), pisoPecaSocial) * qtd },
+    social:    { id:'social',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto, pisoPecaSocial) * qtd,
+                 kitSocial, precoKit: arredondar90(socialUnitBruto * kitSocial, pisoPecaSocial * kitSocial) },
+    minima:    { id:'minima',    pricing: pricingSocial, preco: arredondar90(socialUnitBruto * fatorMinima, pisoPecaSocial) * qtd,
+                 kitSocial, precoKit: arredondar90(socialUnitBruto * fatorMinima * kitSocial, pisoPecaSocial * kitSocial),
+                 ecom: { canal: canalEcom, kit, precoAnuncio: precoAnuncioMinimo, abaixoPiso: precoAnuncioMinimo < pisoAnuncio - 1e-9 } },
   };
   Object.values(categorias).forEach(c=>{ c.b = c.pricing.breakdown(c.preco); c.unit = qtd>0 ? c.preco/qtd : 0; });
   const trava = (p.precoTravado && p.precoTravado.total > 0) ? p.precoTravado : null;
@@ -1725,6 +1735,20 @@ function runSelfTests(){
     push('Teste 36b — Kit de 4 na Shopee com margem de marketplace 25% (piso 20%); redes sociais seguem em 40% (piso 30%)',
       me > 0.23 && me < 0.27 && ms > 0.38 && Math.abs(pisoE - 0.20) < 1e-6 && Math.abs(pisoS - 0.30) < 1e-6,
       `kit ${fmtR(re.final.preco)} (margem ${fmtP(me)}, lucro ${fmtR(re.final.lucro)}) · redes ${fmtR(rs.final.preco)} (margem ${fmtP(ms)}, lucro ${fmtR(rs.final.lucro)})`);
+  }
+
+  // Teste 36c — venda mínima mostra também o mínimo do marketplace (−descMinima, nunca abaixo do piso) e kit nas redes
+  {
+    const cfg = { ...DEFAULT_CONFIG, percImpostos:0.06, percOperacional:0.07, percMargem:0.40, percMargemMinima:0.30,
+      percMargemMarketplace:0.25, percMargemMinimaMarketplace:0.20, percFalha:0, atacadoQtdMin:0, descMinima:0.03 };
+    const canaisCat = [{ id:'shopee', nome:'Shopee', faixas: FAIXAS_SHOPEE_2026 }];
+    const r = calcPedidoCore(pedidoTeste({ quantidade:4, pecasPorAnuncio:4, pecasPorKitSocial:4, maoObraValor:32.87, canalVendaId:'shopee', categoriaVenda:'social' }), cfg, null, null, [], canaisCat);
+    const m = r.categorias.minima, e = m.ecom;
+    const margemE = r.categorias.ecommerce.pricing.breakdown(e.precoAnuncio).margemReal;
+    push('Teste 36c — Venda mínima: marketplace abaixo do preço normal e acima do piso; kit de 4 nas redes',
+      e.precoAnuncio < r.categorias.ecommerce.precoAnuncio && margemE >= 0.20 - 1e-9 && m.precoKit > 0 && m.precoKit <= r.categorias.social.precoKit
+        && Math.abs(r.final.preco - r.categorias.social.preco) < 1e-9,
+      `marketplace mínimo ${fmtR(e.precoAnuncio)} (margem ${fmtP(margemE)}) · kit redes ${fmtR(r.categorias.social.precoKit)}, mínimo ${fmtR(m.precoKit)}`);
   }
 
   // Teste 37 — atacado automático nas vendas diretas a partir da quantidade mínima
@@ -2379,14 +2403,20 @@ function viewNovoPedido(){
                    <label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
                    <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>`
                 : `<small>Cadastre um marketplace em Cadastros → Canais de venda</small>`;
-              if (id==='social') sub = `<small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
-              if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
+              if (id==='social') sub = `<label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorKitSocial" value="${esc(c.kitSocial)}" aria-label="Peças por kit nas redes sociais"> ${c.kitSocial===1?'peça':'peças'}${c.kitSocial>1 ? ` → <strong>${fmtR(c.precoKit)}</strong> o kit` : ''}</label>
+                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
+              if (id==='minima'){
+                const e = c.ecom;
+                sub = `${c.kitSocial>1 ? `<small>kit de ${c.kitSocial} nas redes: <strong>${fmtR(c.precoKit)}</strong></small>` : ''}
+                   ${e.canal && e.precoAnuncio>0 ? `<div class="cat-preco cat-preco-2">${fmtR(e.precoAnuncio)}<small> ${esc(e.canal.nome)} · ${e.kit>1 ? `por kit de ${e.kit}` : 'por peça'}</small></div>` : ''}
+                   <small>${fmtP(state.config.descMinima||0)} abaixo dos preços normais${r.atacadoAtivo ? ` · redes com atacado` : ''} · o orçamento usa o preço das redes</small>`;
+              }
               return `<div class="cat cat-${id} ${ativo?'ativo':''}">
                 <div class="cat-topo">
                   <span class="cat-nome">${NOME_CATEGORIA[id]}</span>
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} No orçamento</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
-                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
+                <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : (id==='minima' ? ' redes sociais · por peça' : ' por peça')}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
                 <div class="cat-sub">${sub}</div>
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
