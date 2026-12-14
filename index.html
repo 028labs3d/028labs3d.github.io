@@ -140,7 +140,7 @@
   .cat-ml .cat-kit input{color:#2d3277; border-color:rgba(45,50,119,.5); background:rgba(255,255,255,.45);}
   .cat-ml .cat-select:focus, .cat-ml .cat-kit input:focus, .cat-ml .cat-usar:focus-visible{outline-color:#2d3277;}
   .cat.ativo{opacity:1; box-shadow:0 0 0 3px var(--panel), 0 0 0 5px var(--cor);}
-  .cat-topo{display:flex; justify-content:space-between; align-items:center; gap:8px;}
+  .cat-topo{display:flex; justify-content:space-between; align-items:center; gap:6px 8px; flex-wrap:wrap;}
   .cat-nome{font-weight:700; font-size:14.5px;}
   .cat-chip{font-size:12px; font-weight:700; background:#fff; color:var(--cor); padding:3px 10px; border-radius:20px; white-space:nowrap;}
   .cat-usar{all:unset; cursor:pointer; font-size:12px; font-weight:700; color:#fff; padding:3px 10px; border-radius:20px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.7); white-space:nowrap;}
@@ -148,6 +148,9 @@
   .cat-usar:hover{background:rgba(255,255,255,.18);}
   .cat-usar:focus-visible{outline:2px solid #fff; outline-offset:2px;}
   .cat-preco{font-family:var(--display); font-weight:800; font-size:32px; line-height:1.1; letter-spacing:-.01em; margin-top:4px; font-variant-numeric:tabular-nums;}
+  .cat-nome-wrap{display:inline-flex; align-items:center; gap:8px; flex-wrap:nowrap; min-width:0; flex:1 1 auto;}
+  .cat-nome-wrap .cat-select{padding:3px 24px 3px 8px; font-size:12.5px; width:104px !important; min-width:0; flex:0 1 104px; text-overflow:ellipsis; background-position:calc(100% - 13px) 52%, calc(100% - 8px) 52%;}
+  .cat-rodape{margin-top:8px; font-size:12px; opacity:.88;}
   .cat-lucro{font-size:13px; margin-top:2px; color:inherit; opacity:.95;}
   .cat-info small{font-size:11.5px; opacity:.85;}
   .cat-info{margin-top:8px; font-size:12.5px; line-height:1.5; background:rgba(0,0,0,.14); padding:6px 10px; border-radius:8px;}
@@ -2450,19 +2453,23 @@ function viewNovoPedido(){
               // O preço mínimo (antigo cartão "Venda mínima") aparece embaixo do cartão das redes sociais.
               const c = r.categorias[id]; const ativo = r.categoria===id || (id==='social' && r.categoria==='minima');
               const usandoMin = id==='social' && r.categoria==='minima';
-              let sub = '';
+              let sub = '', seletor = '', rodape = '';
               if (id==='ecommerce') sub = canaisEcom.length
-                ? `<select class="cat-select" data-p="canalVendaId" aria-label="Marketplace">${canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)}</option>`).join('')}</select>
-                   <label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
-                   <small>taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}</small>`
+                ? `<label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorAnuncio" value="${esc(c.kit)}" aria-label="Peças por anúncio"> ${c.kit===1?'peça':'peças'} por anúncio</label>
+`
                 : `<small>Cadastre um marketplace em Cadastros → Canais de venda</small>`;
+              if (id==='ecommerce' && canaisEcom.length){
+                seletor = `<select class="cat-select" data-p="canalVendaId" aria-label="Marketplace">${canaisEcom.map(ch=>`<option value="${esc(ch.id)}" ${ch.id===canalAtual?.id?'selected':''}>${esc(ch.nome)}</option>`).join('')}</select>`;
+                rodape = `taxa ${descreverFaixa(c.b.faixa)}${c.kit>1 ? ` · cobrada 1× por kit (${fmtR(c.b.comissaoV / Math.max(1, c.preco / c.precoAnuncio))} no kit)` : ''}`;
+              }
+              if (id==='social') rodape = `Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}`;
               if (id==='social') sub = `<label class="cat-kit">kit de <input type="number" inputmode="numeric" min="1" step="1" data-p="pecasPorKitSocial" value="${esc(c.kitSocial)}" aria-label="Peças por kit nas redes sociais"> ${c.kitSocial===1?'peça':'peças'}${c.kitSocial>1 ? ` → <strong>${fmtR(c.precoKit)}</strong> o kit` : ''}</label>
-                   <small>Instagram e WhatsApp, sem taxa${r.atacadoAtivo ? ` · atacado −${fmtP(state.config.descAtacado)}` : ''}</small>`;
+`;
               if (id==='minima') sub = `<small>redes sociais − ${fmtP(state.config.descMinima||0)}${r.atacadoAtivo ? ` · com atacado` : ''}</small>`;
               const ehML = id==='ecommerce' && /mercado\s*livre|canal-mercadolivre/i.test(`${canalAtual?.id||''} ${canalAtual?.nome||''}`);
               return `<div class="cat cat-${id} ${ehML?'cat-ml':''} ${ativo?'ativo':''}">
                 <div class="cat-topo">
-                  <span class="cat-nome">${NOME_CATEGORIA[id]}</span>
+                  <span class="cat-nome-wrap"><span class="cat-nome">${NOME_CATEGORIA[id]}</span>${seletor}</span>
                   ${ativo ? `<span class="cat-chip">${r.trava ? '🔒' : '✓'} ${usandoMin ? 'Mínimo no orçamento' : 'No orçamento'}</span>` : (r.trava ? '' : `<button type="button" class="cat-usar" data-categoria="${id}">Usar no orçamento</button>`)}
                 </div>
                 <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
@@ -2489,6 +2496,7 @@ function viewNovoPedido(){
                     <div class="cat-info-sub"><span>Lucro de venda</span><span><strong>${fmtR(minB.lucro)}</strong> · margem <strong>${fmtP(minB.margemReal)}</strong></span></div>
                     ${botaoMin ? `<div class="cat-info-acao">${botaoMin}</div>` : ''}</div>` : '';
                 })()}
+                ${rodape ? `<div class="cat-rodape">${rodape}</div>` : ''}
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
           </div>
