@@ -148,6 +148,8 @@
   .cat-usar:hover{background:rgba(255,255,255,.18);}
   .cat-usar:focus-visible{outline:2px solid #fff; outline-offset:2px;}
   .cat-preco{font-family:var(--display); font-weight:800; font-size:32px; line-height:1.1; letter-spacing:-.01em; margin-top:4px; font-variant-numeric:tabular-nums;}
+  .cat-info{margin-top:8px; font-size:12.5px; line-height:1.45; background:rgba(0,0,0,.14); padding:6px 9px; border-radius:8px;}
+  .cat-ml .cat-info{background:rgba(45,50,119,.1);}
   .cat-min{flex-basis:100%; width:100%; margin-top:8px; padding-top:7px; border-top:1px dashed rgba(255,255,255,.45); font-size:13px; color:rgba(255,255,255,.95);}
   .cat-preco small{font-family:var(--sans); font-size:12.5px; font-weight:500; letter-spacing:0; color:rgba(255,255,255,.85);}
   .cat-sub{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px;}
@@ -2460,6 +2462,11 @@ function viewNovoPedido(){
                 </div>
                 <div class="cat-preco">${fmtR(id==='ecommerce' && c.kit>1 ? c.precoAnuncio : c.unit)}<small>${id==='ecommerce' && c.kit>1 ? ` por kit de ${c.kit}` : ' por peça'}${r.qtd>1 ? ` · total ${fmtR(c.preco)}` : ''}</small></div>
                 <div class="cat-sub">${sub}</div>
+                ${(()=>{ // lucro e piso de cada método de venda (mudam com taxas e margens de cada um)
+                  const pisoTotal = c.pricing.precoMinimo, porKit = id==='ecommerce' && c.kit>1;
+                  const pisoUn = r.qtd>0 ? (porKit ? pisoTotal / (r.qtd / c.kit) : pisoTotal / r.qtd) : 0;
+                  return c.preco>0 ? `<div class="cat-info">Lucro <strong>${fmtR(c.b.lucro)}</strong> · margem <strong>${fmtP(c.b.margemReal)}</strong><br>Piso de segurança (margem ${fmtP(margemPisoCategoria(id, state.config))}): <strong>${fmtR(pisoUn)}</strong> ${porKit ? 'por kit' : 'por peça'}${r.qtd>1 && !porKit ? ` · total ${fmtR(pisoTotal)}` : ''}</div>` : '';
+                })()}
                 ${c.b.abaixoMinimo ? `<div class="cat-alerta">Abaixo do piso de segurança</div>` : ''}
               </div>`; }).join('')}
           </div>
@@ -2474,8 +2481,7 @@ function viewNovoPedido(){
             <div class="line" style="font-weight:700;"><span>${r.freteCliente>0 ? 'Produtos' : 'Total do pedido'} · ${r.qtd} peça${r.qtd===1?'':'s'}</span><span>${fmtR(r.final.preco)}</span></div>
             ${r.freteCliente>0 ? `<div class="line"><span>Frete de envio (repasse ao cliente)</span><span>${fmtR(r.freteCliente)}</span></div>
             <div class="line" style="font-weight:700;"><span>Total para o cliente</span><span>${fmtR(r.totalCliente)}</span></div>` : ''}
-            <div class="line"><span>Lucro / margem líquida</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
-            <div class="line"><span>Piso de segurança (margem ${fmtP(margemPisoCategoria(r.categoria, state.config))})</span><span>${fmtR(r.precoMinimo)}</span></div>
+            <div class="line"><span>Lucro / margem líquida do pedido</span><span>${fmtR(r.final.lucro)} · ${fmtP(r.final.margemReal)}</span></div>
             ${r.acrescimoPeca>0 && !r.trava ? `<div class="line"><span>Acréscimo de mercado incluído</span><span>+${fmtR(r.acrescimoPeca)}/peça</span></div>` : ''}
             ${r.descontoComercial>0 ? `<div class="line"><span>Desconto em R$ aplicado</span><span>−${fmtR(r.descontoComercial)}</span></div>` : ''}
             ${r.final.abaixoMinimo ? `<div class="tag-note err" style="margin:8px 0 0;">Com os descontos o preço fica abaixo do piso de segurança.</div>` : ''}
